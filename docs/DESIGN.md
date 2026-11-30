@@ -85,9 +85,18 @@ API 액세스 로그를 분석해 엔드포인트별 Redis TTL을 추천하는 �
 4. hit인데 `respHash`가 캐시된 값과 다르면 stale hit
 
 TTL별 지표:
-- `hitRate`, `staleRate`
-- `savedBackendMs` — hit 요청 latency 합
-- `peakMemoryBytes` — 동시 생존 키 수 최대값 × 평균 응답 크기
+- `hitRate` — hit 수 / 읽기 요청 수 (stale hit 포함)
+- `staleRate` — stale hit 수 / 읽기 요청 수 (사용자가 받은 응답 중 오래된 응답의 비율)
+- `savedBackendMs` — hit 요청 latency 합 (latency가 없는 요청은 0)
+- `peakMemoryBytes` — 동시 생존 키 수 최대값 × 평균 응답 크기 (크기를 아는 요청만 평균, 하나도 없으면 0)
+
+재생 세부 규칙 (`analysis/service/TtlSimulator`):
+- 로그를 한 번만 훑으며 모든 후보 TTL을 동시에 재생한다 (후보마다 캐시 상태를 따로 둔다)
+- 만료 시각과 같은 시각의 요청은 이미 만료로 본다. hit은 만료 시각을 늘리지 않는다 (miss 때만 `SET ... EX ttl` 하는 캐시와 같다)
+- 같은 시각의 요청은 로그 순서대로 처리한다 (읽기 → 쓰기 → 읽기면 두 번째 읽기는 miss)
+- 쓰기 무효화는 리소스 키가 정확히 같을 때만 한다. `PUT /products/1`은 목록 `GET /products`를 지우지 않는다
+- `respHash`가 캐시에 넣을 때의 값이나 이번 응답 중 하나라도 없으면 stale로 세지 않는다. 그래서 `respHash`가 없는 로그는 쓰기 무효화가 켜져 있으면 stale이 0이 된다
+- 어떤 요청을 읽기·쓰기로 넣을지는 분석 실행(B11)이 정한다
 
 추천 규칙:
 1. 후보를 `TTL ≤ maxStaleness`(사용자 설정) 이고 `staleRate ≤ 1%` 로 필터
