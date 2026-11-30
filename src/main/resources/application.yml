@@ -1,6 +1,10 @@
 spring:
   application:
     name: ttl-advisor
+  jackson:
+    deserialization:
+      # 정수 필드(maxStalenessSec 등)에 1.5가 오면 1로 잘라 받지 않고 400으로 거절한다
+      accept-float-as-int: false
   datasource:
     url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:ttl_advisor}?serverTimezone=UTC&rewriteBatchedStatements=true
     username: ${DB_USERNAME:ttl}
