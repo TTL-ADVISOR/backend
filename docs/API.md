@@ -520,6 +520,10 @@ cache:
 
 JSON에서는 `{"GET /products/:id/stock": null}`로 내보내고 `_reasons` 객체에 사유를 담는다.
 
+- 순서는 요청 수가 많은 순. 캐시 추천이 없으면 `ttl: {}`
+- 허용 staleness나 stale 비율 때문에 비추천이면 사유에 분석 근거 문장을 쓴다
+- `format`이나 `verdict`에 다른 값을 주면 400 `INVALID_REQUEST`
+
 **409** `ANALYSIS_NOT_DONE`
 
 ---
