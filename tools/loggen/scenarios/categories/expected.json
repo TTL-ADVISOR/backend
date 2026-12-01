@@ -1,0 +1,22 @@
+{
+  "scenario": "categories",
+  "summary": "카테고리: 거의 바뀌지 않는다 → 긴 TTL로 캐시",
+  "analysisParams": {
+    "candidateTtlsSec": [1, 5, 10, 30, 60, 120, 300, 600, 1800, 3600, 21600, 86400],
+    "maxStalenessSec": null,
+    "maxStaleRate": 0.01,
+    "kneeRatio": 0.9,
+    "minRequestCount": 100,
+    "minHitRate": 0.1
+  },
+  "endpoints": [
+    {
+      "endpoint": "categories",
+      "method": "GET",
+      "pattern": "/api/categories/:id",
+      "verdict": "CACHE",
+      "recommendedTtlSec": { "min": 21600, "max": 21600 },
+      "reason": "카테고리 200개를 3일 동안 드문드문 읽고, 데이터는 평균 90일에 한 번만 바뀐다. 히트율은 TTL을 늘릴수록 계속 오르고 (3600초 78%, 21600초 94%, 86400초 98%) stale은 거의 없다. 최대 히트율(86400초 98%, 어떤 시드에서 stale 1%를 넘으면 21600초 94%)의 90%에 처음 닿는 값은 모든 시드에서 21600초이고, 이웃 후보와 knee 기준의 차이가 5%p 넘게 벌어져 있어 범위를 넓히지 않는다."
+    }
+  ]
+}

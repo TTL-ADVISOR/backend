@@ -430,10 +430,10 @@ backend/src/main/resources/
 ```
 TTL개인프로젝트/
  ├ backend/          멀티스테이지 Dockerfile (Gradle 빌드 → JRE)
- ├ frontend/         빌드 → nginx 정적 서빙, /api 는 backend로 프록시
- ├ tools/loggen/     Zipf 분포 기반 샘플 트래픽 로그 생성기 (Node + TS)
- ├ docs/DESIGN.md
- └ docker-compose.yml   mysql, backend, frontend
+ │  ├ tools/loggen/  Zipf 분포 기반 샘플 트래픽 로그 생성기 (Node + TS, README 참고)
+ │  ├ docs/DESIGN.md
+ │  └ docker-compose.yml   mysql, backend, frontend
+ └ frontend/         빌드 → nginx 정적 서빙, /api 는 backend로 프록시
 ```
 
 - 개발 시: MySQL만 Docker, 백엔드·프론트는 로컬 실행

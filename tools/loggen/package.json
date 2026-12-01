@@ -1,0 +1,21 @@
+{
+  "name": "ttl-advisor-loggen",
+  "private": true,
+  "version": "0.1.0",
+  "description": "TTL Advisor 샘플 API 액세스 로그(JSON Lines) 생성기",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "gen": "node src/cli.ts",
+    "check": "node src/check.ts",
+    "calibrate": "node src/calibrate.ts",
+    "test": "node --test \"test/**/*.test.ts\"",
+    "typecheck": "tsc"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "typescript": "~7.0.2"
+  }
+}
