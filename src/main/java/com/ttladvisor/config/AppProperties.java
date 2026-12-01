@@ -8,7 +8,8 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * application.yml의 {@code app.*} 설정.
  */
 @ConfigurationProperties("app")
-public record AppProperties(@DefaultValue Cors cors, @DefaultValue Async async, @DefaultValue Upload upload) {
+public record AppProperties(@DefaultValue Cors cors, @DefaultValue Async async, @DefaultValue Upload upload,
+                            @DefaultValue Analysis analysis) {
 
     /** @param allowedOrigins 프론트 개발 서버 등 허용할 Origin 목록 */
     public record Cors(@DefaultValue("http://localhost:5173") List<String> allowedOrigins) {
@@ -31,6 +32,15 @@ public record AppProperties(@DefaultValue Cors cors, @DefaultValue Async async, 
     public record Upload(@DefaultValue("1000000") int maxLines,
                          @DefaultValue("1000") int insertBatchSize,
                          @DefaultValue("10000") int progressEveryLines) {
+    }
+
+    /**
+     * TTL 분석.
+     *
+     * @param pageSize    request_log를 한 번에 읽는 행 수
+     * @param maxPatterns 분석 한 번에 허용하는 경로 패턴 수. 넘으면 FAILED
+     */
+    public record Analysis(@DefaultValue("10000") int pageSize, @DefaultValue("1000") int maxPatterns) {
     }
 
     public record Async(@DefaultValue("2") int corePoolSize,

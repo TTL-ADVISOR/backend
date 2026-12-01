@@ -135,6 +135,17 @@ TTL별 지표:
   - `요청 99건으로 기준 100건보다 적음`
   - 로그 기간 때문에 뺀 후보가 있으면 끝에 ` · 로그 기간이 짧아 21600초, 86400초 후보 제외`를 붙인다
 
+분석 실행 세부 규칙 (`analysis/service/AnalysisJob`, `LogAnalyzer`):
+- 상태: `PENDING` → `RUNNING` → `DONE` | `FAILED`. 결과 저장과 `DONE` 전환은 한 트랜잭션이라 일부만 저장된 결과는 보이지 않는다. 서버가 다시 시작되면 멈춘 분석은 `FAILED`
+- 요청 로그는 `(ts, id)` 순서로 1만 행씩 나눠 읽는다
+- 읽기 = `GET` 2xx. 쓰기 = `POST`·`PUT`·`PATCH`·`DELETE`이면서 status 400 미만 (실패한 쓰기는 데이터를 바꾸지 않는다)
+- 패턴은 `normalize("GET", 리소스 키)`. 쓰기도 같은 식이라 그 리소스의 GET 패턴에 속한다. 255자를 넘으면 자른다
+- 읽기가 없는 패턴은 결과에서 뺀다. 패턴이 1,000개(`app.analysis.max-patterns`)를 넘으면 `FAILED`
+- `writeRatio` = 쓰기 / (읽기 + 쓰기), `requestCount` = 읽기 수
+- `medianChangeIntervalSec` — `respHash`가 있는 패턴은 캐시 키별 해시 변화 사이의 간격, 없으면 리소스별 쓰기 사이의 간격의 중앙값. 간격이 없으면 `null`
+- TTL 후보 중 로그 기간의 절반을 넘는 값은 실행할 때 빼서 `excludedTtlsSec`에 남긴다
+- `expectedSavedBackendMs` = `CACHE` 엔드포인트의 추천 TTL 지점 `savedBackendMs` 합
+
 ## 6. 회원·인증
 
 ### 방식: 서버 세션 + HttpOnly 쿠키
