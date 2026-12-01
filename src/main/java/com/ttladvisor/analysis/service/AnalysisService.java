@@ -31,7 +31,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
 
-/** 분석 실행과 조회 (API 4-1~4-4). 계산은 {@link AnalysisJob}이 백그라운드에서 한다. */
+/** 분석 실행·조회·내보내기 (API 4-1~4-5). 계산은 {@link AnalysisJob}이 백그라운드에서 한다. */
 @Service
 public class AnalysisService {
 
@@ -41,13 +41,14 @@ public class AnalysisService {
     private final EndpointResultRepository results;
     private final TtlSimPointRepository points;
     private final AnalysisJob job;
+    private final ConfigExporter exporter;
     private final TaskExecutor executor;
     private final ObjectMapper objectMapper;
     private final Clock clock;
 
     public AnalysisService(UploadService uploadService, EndpointPolicyRepository policies,
                            AnalysisRepository analyses, EndpointResultRepository results,
-                           TtlSimPointRepository points, AnalysisJob job,
+                           TtlSimPointRepository points, AnalysisJob job, ConfigExporter exporter,
                            @Qualifier(AsyncConfig.JOB_EXECUTOR) TaskExecutor executor, ObjectMapper objectMapper,
                            Clock clock) {
         this.uploadService = uploadService;
@@ -56,6 +57,7 @@ public class AnalysisService {
         this.results = results;
         this.points = points;
         this.job = job;
+        this.exporter = exporter;
         this.executor = executor;
         this.objectMapper = objectMapper;
         this.clock = clock;
@@ -105,6 +107,20 @@ public class AnalysisService {
                 .orElseThrow(() -> new ApiException(ErrorCode.ENDPOINT_RESULT_NOT_FOUND,
                         Map.of("analysisId", analysisId, "resultId", resultId)));
         return EndpointDetailResponse.from(result, points.findByEndpointResultIdOrderByTtlSecAsc(resultId));
+    }
+
+    /** 4-5: 끝난 분석만 내보낸다. 요청 수가 많은 순 */
+    @Transactional(readOnly = true)
+    public String export(long ownerId, long analysisId, boolean json, boolean includeAll) {
+        Analysis analysis = owned(ownerId, analysisId);
+        if (analysis.getStatus() != AnalysisStatus.DONE) {
+            throw new ApiException(ErrorCode.ANALYSIS_NOT_DONE,
+                    Map.of("analysisId", analysisId, "status", analysis.getStatus()));
+        }
+        List<EndpointResult> endpoints = results.findByAnalysisIdOrderByRequestCountDescPatternAsc(analysisId);
+        return json
+                ? exporter.json(endpoints, includeAll)
+                : exporter.yaml(analysisId, analysis.getUpload().getId(), endpoints, includeAll);
     }
 
     private Analysis owned(long ownerId, long analysisId) {

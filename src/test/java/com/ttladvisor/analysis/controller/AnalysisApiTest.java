@@ -222,6 +222,60 @@ class AnalysisApiTest {
         assertThat(body).contains("\"summary\":null", "\"endpoints\":null");
     }
 
+    @Test
+    void 추천_설정을_YAML과_JSON으로_내보낸다() throws Exception {
+        long analysisId = idOf(start(mvc, uploadId, null));
+        String body = awaitFinished(analysisId);
+        int ttl = JsonPath.read(body, "$.endpoints[0].recommendedTtlSec");
+
+        var yaml = mvc.perform(get("/api/analyses/{id}/export", analysisId).accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Type", "application/x-yaml;charset=UTF-8"))
+                .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        assertThat(yaml).isEqualTo("# TTL Advisor analysis #" + analysisId + " (upload #" + uploadId + ")\n"
+                + "cache:\n  ttl:\n    \"GET /products/:id\": " + ttl + "\n");
+
+        String all = mvc.perform(get("/api/analyses/{id}/export?verdict=ALL", analysisId))
+                .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        assertThat(all).contains("    # \"GET /users/:id/cart\": DONT_CACHE (최대 히트율 0%, 쓰기 비율 0%)\n");
+
+        String json = mvc.perform(get("/api/analyses/{id}/export?format=json&verdict=ALL", analysisId))
+                .andExpect(header().string("Content-Type", "application/json;charset=UTF-8"))
+                .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        assertThat((Integer) JsonPath.read(json, "$.cache.ttl['GET /products/:id']")).isEqualTo(ttl);
+        assertThat((Object) JsonPath.read(json, "$.cache.ttl['GET /users/:id/cart']")).isNull();
+        assertThat((String) JsonPath.read(json, "$._reasons['GET /users/:id/cart']")).startsWith("DONT_CACHE (");
+
+        mvc.perform(get("/api/analyses/{id}/export?format=json", analysisId))
+                .andExpect(jsonPath("$._reasons").doesNotExist())
+                .andExpect(jsonPath("$.cache.ttl.length()").value(1));
+    }
+
+    @Test
+    void 캐시_추천이_없으면_빈_목록이고_데이터_부족은_요청_수를_남긴다() throws Exception {
+        long analysisId = idOf(start(mvc, uploadId, "{\"minRequestCount\":1000}"));
+        awaitFinished(analysisId);
+
+        String yaml = mvc.perform(get("/api/analyses/{id}/export?verdict=ALL", analysisId))
+                .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+
+        assertThat(yaml).contains("  ttl: {}\n", "INSUFFICIENT_DATA (요청 240건)");
+    }
+
+    @Test
+    void 내보내기는_끝난_내_분석만_되고_잘못된_값은_400이다() throws Exception {
+        jdbc.update("INSERT INTO analysis (upload_id, status, params, created_at) VALUES (?, 'RUNNING', '{}', NOW(3))",
+                uploadId);
+        long running = jdbc.queryForObject("SELECT id FROM analysis", Long.class);
+
+        mvc.perform(get("/api/analyses/{id}/export", running))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ANALYSIS_NOT_DONE"));
+        otherMvc.perform(get("/api/analyses/{id}/export", running)).andExpect(status().isNotFound());
+        mvc.perform(get("/api/analyses/{id}/export?format=xml", running)).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/analyses/{id}/export?verdict=SOME", running)).andExpect(status().isBadRequest());
+    }
+
     private MockMvc mvcAs(long userId) {
         var auth = UsernamePasswordAuthenticationToken.authenticated(
                 new AuthUser(userId), null, List.of(new SimpleGrantedAuthority("ROLE_USER")));
