@@ -20,6 +20,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -72,6 +73,15 @@ public class ProjectService {
         if (!projects.existsByIdAndOwnerId(projectId, ownerId)) {
             throw notFound(projectId);
         }
+    }
+
+    /**
+     * 소유자를 확인하면서 프로젝트 행을 잠근다. 하위 데이터를 통째로 바꾸는 요청(정책 일괄 저장)이
+     * 같은 프로젝트에 동시에 들어와도 하나씩 처리되게 한다. 잠금은 호출한 트랜잭션이 끝날 때 풀린다.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Project lockOwned(long ownerId, long projectId) {
+        return projects.findByIdAndOwnerIdForUpdate(projectId, ownerId).orElseThrow(() -> notFound(projectId));
     }
 
     /**

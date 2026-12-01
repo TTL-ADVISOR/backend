@@ -1,0 +1,21 @@
+{
+  "description": "카테고리: 거의 바뀌지 않는다 → 긴 TTL로 캐시",
+  "seed": 42,
+  "start": "2026-11-23T00:00:00.000Z",
+  "durationSec": 259200,
+  "requests": 40000,
+  "endpoints": [
+    {
+      "name": "categories",
+      "weight": 1,
+      "path": "/api/categories/{id}",
+      "resources": 200,
+      "zipfExponent": 0.8,
+      "writeRatio": 0.0005,
+      "writeMethods": { "PUT": 1 },
+      "changeIntervalSec": 7776000,
+      "latencyMs": { "dist": "lognormal", "median": 120, "sigma": 0.4 },
+      "sizeBytes": { "dist": "lognormal", "median": 8000, "sigma": 0.5 }
+    }
+  ]
+}
