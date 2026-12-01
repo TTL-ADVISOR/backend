@@ -353,7 +353,10 @@ erDiagram
 - `request_log` 적재는 JPA 대신 `JdbcTemplate` 배치 insert (대량 데이터)
 - `request_log` 인덱스는 `(upload_id, ts)` 하나. 분석은 업로드 전체를 시간순으로 스트리밍하므로 충분하고,
   긴 문자열 컬럼(`cache_key` 512자)을 인덱스에 넣지 않아 utf8mb4 키 길이 한도(3072바이트) 문제를 피한다
-- `endpoint_policy`의 `UNIQUE (project_id, method, pattern)`으로 정책 중복을 DB에서 막는다
+- `endpoint_policy`의 `UNIQUE (project_id, method, pattern)`으로 정책 중복을 DB에서 막는다.
+  `pattern`은 `utf8mb4_bin`(V4)이라 대소문자·악센트까지 구분한다. 기본 정렬(`utf8mb4_0900_ai_ci`)이면 `/Users/:id`와 `/users/:id`가 중복으로 막힌다
+- 정책 일괄 저장 (B8): 프로젝트 행을 `SELECT ... FOR UPDATE`로 잠가 소유자를 확인 → 검증 → `DELETE` 한 문장 → insert.
+  잠금이 없으면 같은 프로젝트에 동시에 저장할 때 교착 상태·중복 키로 500이 났다 (테스트로 확인)
 - 업로드 1회 제한: 100MB(동기 검사, 413) / 100만 줄(파싱 중 검사, 초과 시 `FAILED`)
 - 업로드 처리 (B7)
   - 요청 스레드: 소유자 확인 → 확장자 확인(415) → 파일을 임시 파일로 복사 → `log_upload`(UPLOADED) 저장 → 작업 큐에 넣고 202.
@@ -375,7 +378,8 @@ erDiagram
   - `V3__project_owner.sql` (B17): `project.owner_id` (`NOT NULL`, FK `ON DELETE` 없음), 인덱스 `(owner_id, created_at)`.
     로그인 기능 전에 만든 소유자 없는 프로젝트는 가장 먼저 가입한 회원에게 준다 (개발 DB 데이터를 지우지 않기 위해).
     회원이 없는데 프로젝트가 있으면 NOT NULL 단계에서 실패해 마이그레이션이 멈춘다
-  - V4 (B18): `oauth_account`
+  - `V4__endpoint_policy_pattern_case_sensitive.sql` (B8): `endpoint_policy.pattern`을 `utf8mb4_bin`으로
+  - V5 (B18): `oauth_account`
 - `project.owner_id` FK에 CASCADE를 두지 않는다. 회원 탈퇴(v2)는 프로젝트 삭제와 같은 배치 삭제 절차를 거쳐야 한다
 
 ## 8. REST API
@@ -418,15 +422,15 @@ GET    /api/analyses/{analysisId}/export           추천 설정 내보내기
 backend/src/main/java/com/ttladvisor/
  ├ user/              회원·인증 (User, OAuthAccount, AuthController, UserService ...)
  ├ project/           프로젝트와 엔드포인트 정책
- │  ├ controller/        ProjectController
- │  ├ service/           ProjectService
- │  ├ repository/        ProjectRepository, ProjectSummary(조회 프로젝션)
+ │  ├ controller/        ProjectController, EndpointPolicyController
+ │  ├ service/           ProjectService, EndpointPolicyService, EndpointPolicyValidator
+ │  ├ repository/        ProjectRepository, ProjectSummary(조회 프로젝션), EndpointPolicyRepository
  │  ├ domain/
  │  │  ├ entity/         Project, EndpointPolicy
  │  │  └ enums/
  │  └ dto/
- │     ├ request/        CreateProjectRequest
- │     └ response/       ProjectResponse, ProjectSummaryResponse
+ │     ├ request/        CreateProjectRequest, EndpointPolicyRequest
+ │     └ response/       ProjectResponse, ProjectSummaryResponse, EndpointPolicyResponse
  ├ upload/            로그 업로드·파싱 (LogUpload, UploadStatus, LogUploadRepository,
  │                    RequestLogJdbcRepository, JsonLinesParser, PathNormalizer ...)
  ├ analysis/          TTL 분석 (Analysis, EndpointResult, TtlSimPoint, AnalysisStatus, Verdict,

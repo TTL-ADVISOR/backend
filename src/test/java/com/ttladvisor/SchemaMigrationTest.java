@@ -43,7 +43,7 @@ class SchemaMigrationTest {
     void 마이그레이션이_적용되고_테이블이_생성된다() {
         List<String> versions = jdbc.queryForList(
                 "SELECT version FROM flyway_schema_history WHERE success = 1 ORDER BY installed_rank", String.class);
-        assertThat(versions).contains("1", "2", "3");
+        assertThat(versions).contains("1", "2", "3", "4");
 
         List<String> tables = jdbc.queryForList(
                 "SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE()", String.class);
@@ -84,6 +84,19 @@ class SchemaMigrationTest {
 
         assertThatThrownBy(() -> jdbc.update(sql, projectId))
                 .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    /** V4: 경로는 대소문자·악센트를 구분한다. 기본 정렬(utf8mb4_0900_ai_ci)이면 아래 두 쌍이 중복으로 막혔다. */
+    @Test
+    void 정책_패턴은_대소문자와_악센트를_구분해_저장한다() {
+        long projectId = insertProject();
+        String sql = "INSERT INTO endpoint_policy (project_id, method, pattern, is_custom_pattern) VALUES (?, 'GET', ?, false)";
+        for (String pattern : List.of("/users/:id", "/Users/:id", "/cafe/:id", "/café/:id")) {
+            jdbc.update(sql, projectId, pattern);
+        }
+
+        assertThat(jdbc.queryForList("SELECT pattern FROM endpoint_policy WHERE project_id = ? AND pattern = '/users/:id'",
+                String.class, projectId)).containsExactly("/users/:id");
     }
 
     @Test
