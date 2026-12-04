@@ -12,7 +12,7 @@ services:
       - --character-set-server=utf8mb4
       - --collation-server=utf8mb4_0900_ai_ci
     ports:
-      - "3306:3306"
+      - "${MYSQL_PORT:-3306}:3306"
     volumes:
       - mysql-data:/var/lib/mysql
     healthcheck:
@@ -20,6 +20,36 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+
+  backend:
+    build: .
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_NAME: ttl_advisor
+      DB_USERNAME: ttl
+      DB_PASSWORD: ttl
+    healthcheck:
+      # 로그인하지 않으면 401을 주므로, 응답 코드 대신 포트가 열렸는지만 본다
+      test: ["CMD", "nc", "-z", "127.0.0.1", "8080"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 10s
+
+  frontend:
+    # 프론트 저장소를 이 저장소와 나란히 두면 된다. 다른 곳에 있으면 FRONTEND_CONTEXT로 알려 준다
+    build: ${FRONTEND_CONTEXT:-../frontend}
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      BACKEND_URL: http://backend:8080
+    ports:
+      - "${WEB_PORT:-8081}:80"
 
 volumes:
   mysql-data:

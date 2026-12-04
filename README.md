@@ -21,6 +21,33 @@ docker compose up -d --wait mysql   # MySQL 8.4 (localhost:3306, ttl/ttl)
 
 DB 접속 정보는 환경 변수 `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD`로 바꿀 수 있습니다.
 
+## 전체 실행 (Docker)
+
+MySQL, 백엔드, 프론트를 한 번에 띄웁니다. 프론트 저장소를 이 저장소와 나란히 두고 `dev` 브랜치를 받아 둡니다.
+
+```
+TTL개인프로젝트/
+  backend/    ← 여기서 실행
+  frontend/
+```
+
+```bash
+docker compose up -d --build --wait
+```
+
+http://localhost:8081 에서 열립니다. 백엔드는 밖으로 열지 않고 프론트의 nginx를 거쳐서만 접근합니다.
+
+| 환경 변수 | 기본값 | 설명 |
+|---|---|---|
+| `WEB_PORT` | `8081` | 브라우저로 접속하는 포트 |
+| `MYSQL_PORT` | `3306` | 내 컴퓨터에서 MySQL에 붙는 포트 |
+| `FRONTEND_CONTEXT` | `../frontend` | 프론트 저장소 위치 |
+
+```bash
+docker compose down      # 멈춤 (데이터 유지)
+docker compose down -v   # 멈춤 + DB 데이터 삭제
+```
+
 ## 테스트
 
 ```bash
