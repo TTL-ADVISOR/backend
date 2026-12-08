@@ -48,6 +48,18 @@ docker compose down      # 멈춤 (데이터 유지)
 docker compose down -v   # 멈춤 + DB 데이터 삭제
 ```
 
+## 소셜 로그인 (선택)
+
+Google·GitHub 콘솔에서 OAuth 앱을 만들고, 콜백(리다이렉트) 주소를 등록합니다.
+
+| 실행 방법 | 콜백 주소 |
+|---|---|
+| 개발 서버 | `http://localhost:5173/api/auth/oauth2/callback/google` (`github`도 같은 꼴) |
+| 전체 실행 (Docker) | `http://localhost:8081/api/auth/oauth2/callback/google` |
+
+발급받은 값을 환경 변수 `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`으로 넣습니다.
+Docker로 띄울 때는 이 폴더의 `.env` 파일에 적어도 됩니다(`.env`는 커밋되지 않습니다). 값이 없는 제공자는 버튼이 보이지 않습니다.
+
 ## 테스트
 
 ```bash

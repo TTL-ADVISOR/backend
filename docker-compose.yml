@@ -32,6 +32,11 @@ services:
       DB_NAME: ttl_advisor
       DB_USERNAME: ttl
       DB_PASSWORD: ttl
+      # 소셜 로그인. 셸이나 .env에 값이 없으면 꺼진다
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
     healthcheck:
       # 로그인하지 않으면 401을 주므로, 응답 코드 대신 포트가 열렸는지만 본다
       test: ["CMD", "nc", "-z", "127.0.0.1", "8080"]

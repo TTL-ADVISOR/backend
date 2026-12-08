@@ -140,12 +140,20 @@ GET /api/auth/oauth2/callback/{provider}    → 서버가 세션 발급 후 프�
 
 | 결과 | 이동 위치 |
 |---|---|
-| 성공 (첫 로그인이면 회원 자동 생성) | `/` 또는 로그인 전에 가려던 화면 |
+| 성공 (첫 로그인이면 회원 자동 생성) | `/` 또는 `next`로 넘긴 화면 |
 | 같은 이메일로 가입된 회원이 이미 있음 | `/login?error=EMAIL_ALREADY_REGISTERED` |
 | 제공자에서 인증된 이메일을 받지 못함 | `/login?error=OAUTH_EMAIL_UNVERIFIED` |
 | 사용자가 취소했거나 그 밖의 실패 | `/login?error=OAUTH_FAILED` |
 
-- 설정되지 않은 제공자(클라이언트 ID 없음)로 요청하면 404 `NOT_FOUND`
+- 로그인 전에 가려던 화면은 시작 주소에 `?next=/projects/3`처럼 붙인다. `/`로 시작하는 사이트 안 경로만 받고, 그 밖의 값은 무시한다
+- 설정되지 않은 제공자(클라이언트 ID·시크릿 없음)로 요청하면 404 `NOT_FOUND`
+- 화면은 켠 제공자의 버튼만 보여 준다:
+
+`GET /api/auth/oauth2/providers` (로그인 불필요)
+
+```json
+{ "providers": ["google", "github"] }
+```
 - 소셜로 가입한 회원의 사용자 응답은 이메일 가입과 같다 (`company`는 `null`)
 
 ---

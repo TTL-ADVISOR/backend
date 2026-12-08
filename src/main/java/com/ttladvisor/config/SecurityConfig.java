@@ -2,6 +2,8 @@ package com.ttladvisor.config;
 
 import com.ttladvisor.global.security.CsrfCookieFilter;
 import com.ttladvisor.global.security.JsonSecurityErrorHandler;
+import com.ttladvisor.global.security.oauth.OAuthClients;
+import com.ttladvisor.global.security.oauth.OAuthLogin;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -30,6 +32,7 @@ import org.springframework.session.web.http.DefaultCookieSerializer;
  *   <li>CSRF 토큰은 JS가 읽을 수 있는 {@code XSRF-TOKEN} 쿠키로 내려주고, 쓰기 요청에서
  *       {@code X-XSRF-TOKEN} 헤더로 돌려받는다</li>
  *   <li>로그인·회원가입은 JSON API로 직접 처리한다 ({@code AuthController} + {@code SessionLogin})</li>
+ *   <li>소셜 로그인은 설정된 제공자가 있을 때만 켠다 ({@code OAuthLogin})</li>
  * </ul>
  */
 @Configuration
@@ -39,7 +42,9 @@ public class SecurityConfig {
     public SecurityFilterChain securityFilterChain(HttpSecurity http,
                                                    JsonSecurityErrorHandler errorHandler,
                                                    SecurityContextRepository contextRepository,
-                                                   CsrfTokenRepository csrfTokenRepository) throws Exception {
+                                                   CsrfTokenRepository csrfTokenRepository,
+                                                   OAuthClients oauthClients,
+                                                   OAuthLogin oauthLogin) throws Exception {
         http
                 .cors(Customizer.withDefaults())
                 .csrf(csrf -> csrf
@@ -51,6 +56,8 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.POST, "/api/auth/signup", "/api/auth/login").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/auth/me").permitAll()
+                        // 켜지 않은 제공자는 이 경로를 아무도 처리하지 않아 404가 된다
+                        .requestMatchers(HttpMethod.GET, "/api/auth/oauth2/**").permitAll()
                         .requestMatchers("/error").permitAll()
                         .anyRequest().authenticated())
                 .logout(logout -> logout
@@ -62,6 +69,9 @@ public class SecurityConfig {
                 .requestCache(AbstractHttpConfigurer::disable)
                 .formLogin(AbstractHttpConfigurer::disable)
                 .httpBasic(AbstractHttpConfigurer::disable);
+        if (oauthClients.repository().isPresent()) {
+            oauthLogin.configure(http, oauthClients.repository().get());
+        }
         return http.build();
     }
 

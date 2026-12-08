@@ -9,7 +9,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  */
 @ConfigurationProperties("app")
 public record AppProperties(@DefaultValue Cors cors, @DefaultValue Async async, @DefaultValue Upload upload,
-                            @DefaultValue Analysis analysis) {
+                            @DefaultValue Analysis analysis, @DefaultValue OAuth oauth) {
 
     /** @param allowedOrigins 프론트 개발 서버 등 허용할 Origin 목록 */
     public record Cors(@DefaultValue("http://localhost:5173") List<String> allowedOrigins) {
@@ -41,6 +41,23 @@ public record AppProperties(@DefaultValue Cors cors, @DefaultValue Async async, 
      * @param maxPatterns 분석 한 번에 허용하는 경로 패턴 수. 넘으면 FAILED
      */
     public record Analysis(@DefaultValue("10000") int pageSize, @DefaultValue("1000") int maxPatterns) {
+    }
+
+    /** 소셜 로그인. 클라이언트 ID·시크릿이 모두 있는 제공자만 켜진다 */
+    public record OAuth(@DefaultValue OAuthClient google, @DefaultValue OAuthClient github) {
+    }
+
+    /**
+     * 제공자 하나의 설정. 주소들은 비워 두면 제공자의 공식 주소를 쓴다 (테스트에서만 바꾼다).
+     *
+     * @param emailsUri GitHub의 이메일 목록 API ({@code /user/emails})
+     */
+    public record OAuthClient(String clientId, String clientSecret, String authorizationUri, String tokenUri,
+                              String userInfoUri, String emailsUri) {
+
+        public boolean enabled() {
+            return clientId != null && !clientId.isBlank() && clientSecret != null && !clientSecret.isBlank();
+        }
     }
 
     public record Async(@DefaultValue("2") int corePoolSize,
