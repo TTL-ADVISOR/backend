@@ -1,0 +1,22 @@
+{
+  "scenario": "product-detail",
+  "summary": "상품 상세: 자주 읽히고 가끔 바뀐다 → 캐시 추천",
+  "analysisParams": {
+    "candidateTtlsSec": [1, 5, 10, 30, 60, 120, 300, 600, 1800, 3600, 21600, 86400],
+    "maxStalenessSec": null,
+    "maxStaleRate": 0.01,
+    "kneeRatio": 0.9,
+    "minRequestCount": 100,
+    "minHitRate": 0.1
+  },
+  "endpoints": [
+    {
+      "endpoint": "product-detail",
+      "method": "GET",
+      "pattern": "/api/products/:id",
+      "verdict": "CACHE",
+      "recommendedTtlSec": { "min": 120, "max": 600 },
+      "reason": "상품 2,000개에 Zipf 1.2로 요청이 몰려 히트율이 빨리 오른다 (참고 분석기: 120초 62%, 300초 71%, 600초 76%). 데이터는 상품마다 평균 6시간에 한 번 바뀌어 stale이 TTL에 비례해 늘고, 1800초부터 1%를 넘는다. 남은 후보의 최대 히트율(600초 76%, 어떤 시드에서 600초 stale이 1%를 넘으면 300초 71%)의 90%에 처음 닿는 값은 모든 시드에서 300초다. knee 기준과의 차이가 3%p 안쪽인 이웃 후보 120초·600초까지 정답으로 본다."
+    }
+  ]
+}

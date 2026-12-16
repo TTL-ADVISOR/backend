@@ -4,6 +4,7 @@ import com.ttladvisor.global.error.ApiException;
 import com.ttladvisor.global.error.ErrorCode;
 import com.ttladvisor.global.security.AuthUser;
 import com.ttladvisor.global.security.SessionLogin;
+import com.ttladvisor.global.security.oauth.OAuthClients;
 import com.ttladvisor.user.domain.entity.User;
 import com.ttladvisor.user.dto.request.LoginRequest;
 import com.ttladvisor.user.dto.request.SignupRequest;
@@ -13,6 +14,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import java.net.URI;
+import java.util.List;
+import java.util.Map;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -31,9 +34,18 @@ public class AuthController {
     private final UserService userService;
     private final SessionLogin sessionLogin;
 
-    public AuthController(UserService userService, SessionLogin sessionLogin) {
+    private final OAuthClients oauthClients;
+
+    public AuthController(UserService userService, SessionLogin sessionLogin, OAuthClients oauthClients) {
         this.userService = userService;
         this.sessionLogin = sessionLogin;
+        this.oauthClients = oauthClients;
+    }
+
+    /** 화면이 보여 줄 소셜 로그인 버튼을 정한다 (API 0-5). 로그인 전에도 부를 수 있다. */
+    @GetMapping("/oauth2/providers")
+    public Map<String, List<String>> providers() {
+        return Map.of("providers", oauthClients.providers());
     }
 
     @PostMapping("/signup")

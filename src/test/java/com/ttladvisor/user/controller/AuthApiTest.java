@@ -56,6 +56,18 @@ class AuthApiTest {
                 .andExpect(cookie().httpOnly("XSRF-TOKEN", false));
     }
 
+    // ---- 0-5 소셜 로그인 ----
+
+    @Test
+    void 설정이_없으면_소셜_로그인은_꺼져_있다() throws Exception {
+        mvc.perform(get("/api/auth/oauth2/providers"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.providers").isEmpty());
+        mvc.perform(get("/api/auth/oauth2/authorization/google"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+    }
+
     // ---- 0-1 회원가입 ----
 
     @Test

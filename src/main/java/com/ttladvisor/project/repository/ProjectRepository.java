@@ -1,9 +1,11 @@
 package com.ttladvisor.project.repository;
 
 import com.ttladvisor.project.domain.entity.Project;
+import jakarta.persistence.LockModeType;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -26,4 +28,9 @@ public interface ProjectRepository extends JpaRepository<Project, Long> {
     Optional<ProjectSummary> findSummaryById(@Param("id") Long id, @Param("ownerId") Long ownerId);
 
     boolean existsByIdAndOwnerId(Long id, Long ownerId);
+
+    /** 소유자의 프로젝트 행을 잠근다 (SELECT ... FOR UPDATE). 트랜잭션이 끝날 때까지 같은 프로젝트의 다른 잠금 요청이 기다린다. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select p from Project p where p.id = :id and p.ownerId = :ownerId")
+    Optional<Project> findByIdAndOwnerIdForUpdate(@Param("id") Long id, @Param("ownerId") Long ownerId);
 }

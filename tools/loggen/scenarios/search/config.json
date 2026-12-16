@@ -1,0 +1,20 @@
+{
+  "description": "검색: 요청이 적다 → 데이터 부족",
+  "seed": 42,
+  "start": "2026-11-23T00:00:00.000Z",
+  "durationSec": 86400,
+  "requests": 60,
+  "endpoints": [
+    {
+      "name": "search",
+      "weight": 1,
+      "path": "/api/search?q=kw{id}",
+      "resources": 500,
+      "zipfExponent": 1.0,
+      "writeRatio": 0,
+      "changeIntervalSec": 600,
+      "latencyMs": { "dist": "lognormal", "median": 250, "sigma": 0.6 },
+      "sizeBytes": { "dist": "lognormal", "median": 15000, "sigma": 0.5 }
+    }
+  ]
+}

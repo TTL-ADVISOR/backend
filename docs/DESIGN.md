@@ -37,10 +37,27 @@ API 액세스 로그를 분석해 엔드포인트별 Redis TTL을 추천하는 �
 | 캐시 키 (cache key) | 실제 캐시 항목 하나 | `GET /users/123?lang=ko` (쿼리 파라미터 정렬) |
 | 리소스 키 (resource key) | 쓰기 무효화 매칭 단위. 쿼리를 뺀 경로 | `/users/123` |
 
-경로 정규화 규칙:
-- 숫자 세그먼트 → `:id`, UUID → `:uuid`, 16자 이상 hex → `:hash`
-- 사용자가 등록한 커스텀 패턴이 자동 규칙보다 우선
+경로 정규화 규칙 (`upload/service/PathNormalizer`):
+- 쿼리(`?` 뒤)는 버리고, 경로를 `/`로 나눈 구간(세그먼트)마다 판단한다. 퍼센트 인코딩은 디코딩하지 않는다
+- 자동 규칙은 아래 순서로 처음 맞는 것을 쓰고, 어디에도 맞지 않으면 구간을 그대로 둔다
+  1. ASCII 숫자만 → `:id` (`007`, 20자리 숫자도 `:id`. `123abc`, `v2`, `-1`, `1.5`는 그대로)
+  2. UUID(8-4-4-4-12 hex, 대소문자·버전 무관) → `:uuid`
+  3. 16자 이상 hex(대소문자 무관) → `:hash` (15자는 그대로. 하이픈 없는 32자 UUID도 `:hash`)
+- 사용자가 등록한 커스텀 패턴이 자동 규칙보다 우선한다. 메서드가 같고(대소문자 구분) 구간 수가 같으며,
+  고정 구간은 글자가 정확히 같고(대소문자 구분) 변수(`:이름`)는 비어 있지 않은 구간 하나와 맞아야 한다.
+  맞으면 등록한 패턴 문자열을 그대로 쓴다
+- 커스텀 패턴이 여러 개 맞으면 더 구체적인 것이 이긴다
+  1. 변수가 적은 패턴 (`/posts/new` > `/posts/:slug`)
+  2. 변수 수가 같으면 왼쪽부터 보아 먼저 고정 구간이 나오는 패턴 (`/users/me/:tab` > `/users/:id/profile`)
+  3. 그래도 같으면(변수 이름만 다름) 패턴 문자열 사전 순. 등록 순서와 관계없이 결과가 같다
+- 끝 슬래시와 빈 구간은 그대로 둔다. `/users/1`과 `/users/1/`은 다른 패턴(`/users/:id`, `/users/:id/`)이다.
+  서버가 둘을 다르게 라우팅할 수 있고(Spring 6부터 기본값), 캐시 키도 다르기 때문이다. 루트 `/`는 `/`
 - 패턴은 **분석 시점에** 계산한다 (DB에 저장하지 않음). 커스텀 패턴을 바꾸고 재분석하면 업로드 없이 바로 반영된다
+
+정책 패턴 형식 (커스텀·일반 정책 공통, `PathNormalizer.validatePattern`):
+- `/`로 시작, 255자 이하, 공백·제어 문자·`?`·`#` 없음, 빈 구간(`//`) 없음 (끝 슬래시 하나는 허용)
+- `:`로 시작하는 구간은 변수이며 구간 전체를 차지한다. 이름은 영문자나 `_`로 시작하고 영문자·숫자·`_`만 쓴다
+  (`/files/:name.json` 불가). 구간 중간의 `:`는 고정 문자열이다 (`/v1/docs:batchGet`)
 
 ## 4. 입력 로그 포맷 (JSON Lines)
 
@@ -85,18 +102,49 @@ API 액세스 로그를 분석해 엔드포인트별 Redis TTL을 추천하는 �
 4. hit인데 `respHash`가 캐시된 값과 다르면 stale hit
 
 TTL별 지표:
-- `hitRate`, `staleRate`
-- `savedBackendMs` — hit 요청 latency 합
-- `peakMemoryBytes` — 동시 생존 키 수 최대값 × 평균 응답 크기
+- `hitRate` — hit 수 / 읽기 요청 수 (stale hit 포함)
+- `staleRate` — stale hit 수 / 읽기 요청 수 (사용자가 받은 응답 중 오래된 응답의 비율)
+- `savedBackendMs` — hit 요청 latency 합 (latency가 없는 요청은 0)
+- `peakMemoryBytes` — 동시 생존 키 수 최대값 × 평균 응답 크기 (크기를 아는 요청만 평균, 하나도 없으면 0)
+
+재생 세부 규칙 (`analysis/service/TtlSimulator`):
+- 로그를 한 번만 훑으며 모든 후보 TTL을 동시에 재생한다 (후보마다 캐시 상태를 따로 둔다)
+- 만료 시각과 같은 시각의 요청은 이미 만료로 본다. hit은 만료 시각을 늘리지 않는다 (miss 때만 `SET ... EX ttl` 하는 캐시와 같다)
+- 같은 시각의 요청은 로그 순서대로 처리한다 (읽기 → 쓰기 → 읽기면 두 번째 읽기는 miss)
+- 쓰기 무효화는 리소스 키가 정확히 같을 때만 한다. `PUT /products/1`은 목록 `GET /products`를 지우지 않는다
+- `respHash`가 캐시에 넣을 때의 값이나 이번 응답 중 하나라도 없으면 stale로 세지 않는다. 그래서 `respHash`가 없는 로그는 쓰기 무효화가 켜져 있으면 stale이 0이 된다
+- 어떤 요청을 읽기·쓰기로 넣을지는 분석 실행(B11)이 정한다
 
 추천 규칙:
 1. 후보를 `TTL ≤ maxStaleness`(사용자 설정) 이고 `staleRate ≤ 1%` 로 필터
 2. 남은 후보 중 최대 히트율의 90%에 처음 도달하는 가장 작은 TTL (곡선의 knee)
 
-판정 (verdict):
+판정 (verdict, `analysis/service/TtlRecommender`, 위에서부터 차례로):
+- `INSUFFICIENT_DATA` — 읽기 요청이 `minRequestCount`(기본 100)보다 적거나, 로그 기간 때문에 평가할 후보가 하나도 없음
+- `DONT_CACHE` — 필터를 통과한 후보가 없거나(허용 staleness 안에 후보가 없음 / 모든 후보의 stale 비율 초과), 통과한 후보의 최대 히트율이 `minHitRate`(기본 10%) 미만
 - `CACHE` — 위 규칙으로 추천 TTL 결정
-- `DONT_CACHE` — 최대 히트율 < 10% 또는 쓰기 비중이 높음
-- `INSUFFICIENT_DATA` — 요청 수 부족
+
+세부:
+- "최대 히트율"은 **필터를 통과한 후보 안에서** 잰다. stale이 커서 빠진 긴 TTL의 높은 히트율이 기준을 끌어올리지 않게 한다
+- 쓰기가 많은 엔드포인트는 시뮬레이션의 쓰기 무효화로 히트율이 낮아져 `DONT_CACHE`가 된다. 따로 쓰기 비율 기준을 두지 않고, 쓰기 비율은 근거 문장에 남긴다
+- 비율 비교에는 부동소수 오차(1e-9)를 허용한다. 예: 히트율이 정확히 최대의 90%면 도달한 것으로 본다
+- `expectedHitRate`는 `CACHE`면 추천 TTL의 히트율, 히트율 때문에 `DONT_CACHE`면 통과한 후보의 최대 히트율, 그 밖에는 `null`
+- 근거 문장 예:
+  - `TTL 60초에서 최대 히트율 77%의 90%에 도달 (예상 히트율 74%, stale 0.3%)`
+  - `최대 히트율 8%로 기준 10% 미만, 쓰기 비율 35%`
+  - `요청 99건으로 기준 100건보다 적음`
+  - 로그 기간 때문에 뺀 후보가 있으면 끝에 ` · 로그 기간이 짧아 21600초, 86400초 후보 제외`를 붙인다
+
+분석 실행 세부 규칙 (`analysis/service/AnalysisJob`, `LogAnalyzer`):
+- 상태: `PENDING` → `RUNNING` → `DONE` | `FAILED`. 결과 저장과 `DONE` 전환은 한 트랜잭션이라 일부만 저장된 결과는 보이지 않는다. 서버가 다시 시작되면 멈춘 분석은 `FAILED`
+- 요청 로그는 `(ts, id)` 순서로 1만 행씩 나눠 읽는다
+- 읽기 = `GET` 2xx. 쓰기 = `POST`·`PUT`·`PATCH`·`DELETE`이면서 status 400 미만 (실패한 쓰기는 데이터를 바꾸지 않는다)
+- 패턴은 `normalize("GET", 리소스 키)`. 쓰기도 같은 식이라 그 리소스의 GET 패턴에 속한다. 255자를 넘으면 자른다
+- 읽기가 없는 패턴은 결과에서 뺀다. 패턴이 1,000개(`app.analysis.max-patterns`)를 넘으면 `FAILED`
+- `writeRatio` = 쓰기 / (읽기 + 쓰기), `requestCount` = 읽기 수
+- `medianChangeIntervalSec` — `respHash`가 있는 패턴은 캐시 키별 해시 변화 사이의 간격, 없으면 리소스별 쓰기 사이의 간격의 중앙값. 간격이 없으면 `null`
+- TTL 후보 중 로그 기간의 절반을 넘는 값은 실행할 때 빼서 `excludedTtlsSec`에 남긴다
+- `expectedSavedBackendMs` = `CACHE` 엔드포인트의 추천 TTL 지점 `savedBackendMs` 합
 
 ## 6. 회원·인증
 
@@ -316,7 +364,10 @@ erDiagram
 - `request_log` 적재는 JPA 대신 `JdbcTemplate` 배치 insert (대량 데이터)
 - `request_log` 인덱스는 `(upload_id, ts)` 하나. 분석은 업로드 전체를 시간순으로 스트리밍하므로 충분하고,
   긴 문자열 컬럼(`cache_key` 512자)을 인덱스에 넣지 않아 utf8mb4 키 길이 한도(3072바이트) 문제를 피한다
-- `endpoint_policy`의 `UNIQUE (project_id, method, pattern)`으로 정책 중복을 DB에서 막는다
+- `endpoint_policy`의 `UNIQUE (project_id, method, pattern)`으로 정책 중복을 DB에서 막는다.
+  `pattern`은 `utf8mb4_bin`(V4)이라 대소문자·악센트까지 구분한다. 기본 정렬(`utf8mb4_0900_ai_ci`)이면 `/Users/:id`와 `/users/:id`가 중복으로 막힌다
+- 정책 일괄 저장 (B8): 프로젝트 행을 `SELECT ... FOR UPDATE`로 잠가 소유자를 확인 → 검증 → `DELETE` 한 문장 → insert.
+  잠금이 없으면 같은 프로젝트에 동시에 저장할 때 교착 상태·중복 키로 500이 났다 (테스트로 확인)
 - 업로드 1회 제한: 100MB(동기 검사, 413) / 100만 줄(파싱 중 검사, 초과 시 `FAILED`)
 - 업로드 처리 (B7)
   - 요청 스레드: 소유자 확인 → 확장자 확인(415) → 파일을 임시 파일로 복사 → `log_upload`(UPLOADED) 저장 → 작업 큐에 넣고 202.
@@ -338,7 +389,8 @@ erDiagram
   - `V3__project_owner.sql` (B17): `project.owner_id` (`NOT NULL`, FK `ON DELETE` 없음), 인덱스 `(owner_id, created_at)`.
     로그인 기능 전에 만든 소유자 없는 프로젝트는 가장 먼저 가입한 회원에게 준다 (개발 DB 데이터를 지우지 않기 위해).
     회원이 없는데 프로젝트가 있으면 NOT NULL 단계에서 실패해 마이그레이션이 멈춘다
-  - V4 (B18): `oauth_account`
+  - `V4__endpoint_policy_pattern_case_sensitive.sql` (B8): `endpoint_policy.pattern`을 `utf8mb4_bin`으로
+  - V5 (B18): `oauth_account`
 - `project.owner_id` FK에 CASCADE를 두지 않는다. 회원 탈퇴(v2)는 프로젝트 삭제와 같은 배치 삭제 절차를 거쳐야 한다
 
 ## 8. REST API
@@ -381,15 +433,15 @@ GET    /api/analyses/{analysisId}/export           추천 설정 내보내기
 backend/src/main/java/com/ttladvisor/
  ├ user/              회원·인증 (User, OAuthAccount, AuthController, UserService ...)
  ├ project/           프로젝트와 엔드포인트 정책
- │  ├ controller/        ProjectController
- │  ├ service/           ProjectService
- │  ├ repository/        ProjectRepository, ProjectSummary(조회 프로젝션)
+ │  ├ controller/        ProjectController, EndpointPolicyController
+ │  ├ service/           ProjectService, EndpointPolicyService, EndpointPolicyValidator
+ │  ├ repository/        ProjectRepository, ProjectSummary(조회 프로젝션), EndpointPolicyRepository
  │  ├ domain/
  │  │  ├ entity/         Project, EndpointPolicy
  │  │  └ enums/
  │  └ dto/
- │     ├ request/        CreateProjectRequest
- │     └ response/       ProjectResponse, ProjectSummaryResponse
+ │     ├ request/        CreateProjectRequest, EndpointPolicyRequest
+ │     └ response/       ProjectResponse, ProjectSummaryResponse, EndpointPolicyResponse
  ├ upload/            로그 업로드·파싱 (LogUpload, UploadStatus, LogUploadRepository,
  │                    RequestLogJdbcRepository, JsonLinesParser, PathNormalizer ...)
  ├ analysis/          TTL 분석 (Analysis, EndpointResult, TtlSimPoint, AnalysisStatus, Verdict,
@@ -430,10 +482,10 @@ backend/src/main/resources/
 ```
 TTL개인프로젝트/
  ├ backend/          멀티스테이지 Dockerfile (Gradle 빌드 → JRE)
- ├ frontend/         빌드 → nginx 정적 서빙, /api 는 backend로 프록시
- ├ tools/loggen/     Zipf 분포 기반 샘플 트래픽 로그 생성기 (Node + TS)
- ├ docs/DESIGN.md
- └ docker-compose.yml   mysql, backend, frontend
+ │  ├ tools/loggen/  Zipf 분포 기반 샘플 트래픽 로그 생성기 (Node + TS, README 참고)
+ │  ├ docs/DESIGN.md
+ │  └ docker-compose.yml   mysql, backend, frontend
+ └ frontend/         빌드 → nginx 정적 서빙, /api 는 backend로 프록시
 ```
 
 - 개발 시: MySQL만 Docker, 백엔드·프론트는 로컬 실행

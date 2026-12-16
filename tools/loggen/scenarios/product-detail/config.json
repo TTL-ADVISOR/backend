@@ -1,0 +1,22 @@
+{
+  "description": "상품 상세: 자주 읽히고 가끔 바뀐다 → 캐시 추천",
+  "seed": 42,
+  "start": "2026-11-23T00:00:00.000Z",
+  "durationSec": 86400,
+  "requests": 300000,
+  "endpoints": [
+    {
+      "name": "product-detail",
+      "weight": 1,
+      "path": "/api/products/{id}",
+      "queryVariants": ["", "lang=en"],
+      "resources": 2000,
+      "zipfExponent": 1.2,
+      "writeRatio": 0.01,
+      "writeMethods": { "PUT": 4, "PATCH": 1 },
+      "changeIntervalSec": 21600,
+      "latencyMs": { "dist": "lognormal", "median": 45, "sigma": 0.5 },
+      "sizeBytes": { "dist": "lognormal", "median": 2400, "sigma": 0.4 }
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "description": "장바구니: 사용자별이고 쓰기가 많다 → 캐시 비추천",
+  "seed": 42,
+  "start": "2026-11-23T00:00:00.000Z",
+  "durationSec": 86400,
+  "requests": 150000,
+  "endpoints": [
+    {
+      "name": "cart",
+      "weight": 1,
+      "path": "/api/users/{id}/cart",
+      "resources": 200000,
+      "zipfExponent": 0.3,
+      "writeRatio": 0.6,
+      "writeMethods": { "PUT": 3, "PATCH": 2, "DELETE": 1 },
+      "changeIntervalSec": null,
+      "latencyMs": { "dist": "lognormal", "median": 30, "sigma": 0.5 },
+      "sizeBytes": { "dist": "lognormal", "median": 900, "sigma": 0.6 }
+    }
+  ]
+}

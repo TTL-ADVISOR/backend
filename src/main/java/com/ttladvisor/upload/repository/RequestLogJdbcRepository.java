@@ -1,7 +1,10 @@
 package com.ttladvisor.upload.repository;
 
+import com.ttladvisor.analysis.service.LogAnalyzer;
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
+import java.util.function.Consumer;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -39,6 +42,39 @@ public class RequestLogJdbcRepository {
             ps.setObject(8, row.respSize());
             ps.setString(9, row.respHash());
         });
+    }
+
+    /**
+     * 업로드의 요청 로그를 시간순(같은 시각은 저장한 순서)으로 모두 넘긴다.
+     * 한 번에 다 읽지 않고 (ts, id) 다음부터 pageSize행씩 읽는다. 인덱스 (upload_id, ts)를 그대로 쓴다.
+     */
+    public void forEachInTimeOrder(long uploadId, int pageSize, Consumer<LogAnalyzer.Entry> consumer) {
+        Cursor cursor = new Cursor();
+        int read;
+        do {
+            String after = cursor.ts == null ? "" : " AND (ts > ? OR (ts = ? AND id > ?))";
+            Object[] args = cursor.ts == null
+                    ? new Object[] {uploadId, pageSize}
+                    : new Object[] {uploadId, cursor.ts, cursor.ts, cursor.id, pageSize};
+            String sql = "SELECT id, ts, method, resource_key, cache_key, status_code, latency_ms, resp_size, resp_hash"
+                    + " FROM request_log WHERE upload_id = ?" + after + " ORDER BY ts, id LIMIT ?";
+            List<LogAnalyzer.Entry> page = jdbc.query(sql, (rs, n) -> {
+                cursor.id = rs.getLong("id");
+                cursor.ts = rs.getTimestamp("ts");
+                return new LogAnalyzer.Entry(cursor.ts.getTime(), rs.getString("method"),
+                        rs.getString("resource_key"), rs.getString("cache_key"), rs.getInt("status_code"),
+                        rs.getObject("latency_ms", Integer.class), rs.getObject("resp_size", Integer.class),
+                        rs.getString("resp_hash"));
+            }, args);
+            page.forEach(consumer);
+            read = page.size();
+        } while (read == pageSize);
+    }
+
+    /** 다음 페이지의 시작점 */
+    private static final class Cursor {
+        private Timestamp ts;
+        private long id;
     }
 
     public long countByUploadId(long uploadId) {

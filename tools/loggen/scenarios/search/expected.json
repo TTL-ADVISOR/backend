@@ -1,0 +1,22 @@
+{
+  "scenario": "search",
+  "summary": "검색: 요청이 적다 → 데이터 부족",
+  "analysisParams": {
+    "candidateTtlsSec": [1, 5, 10, 30, 60, 120, 300, 600, 1800, 3600, 21600, 86400],
+    "maxStalenessSec": null,
+    "maxStaleRate": 0.01,
+    "kneeRatio": 0.9,
+    "minRequestCount": 100,
+    "minHitRate": 0.1
+  },
+  "endpoints": [
+    {
+      "endpoint": "search",
+      "method": "GET",
+      "pattern": "/api/search",
+      "verdict": "INSUFFICIENT_DATA",
+      "recommendedTtlSec": null,
+      "reason": "하루 동안 검색 요청이 60건뿐이라 minRequestCount(100)보다 적다. 키(검색어)도 요청마다 거의 달라 곡선을 믿을 수 없다."
+    }
+  ]
+}

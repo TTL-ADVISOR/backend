@@ -1,0 +1,10 @@
+.git
+.gradle
+.idea
+.worktrees
+build
+out
+docs
+tools
+*.log
+.env

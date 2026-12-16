@@ -140,12 +140,20 @@ GET /api/auth/oauth2/callback/{provider}    → 서버가 세션 발급 후 프�
 
 | 결과 | 이동 위치 |
 |---|---|
-| 성공 (첫 로그인이면 회원 자동 생성) | `/` 또는 로그인 전에 가려던 화면 |
+| 성공 (첫 로그인이면 회원 자동 생성) | `/` 또는 `next`로 넘긴 화면 |
 | 같은 이메일로 가입된 회원이 이미 있음 | `/login?error=EMAIL_ALREADY_REGISTERED` |
 | 제공자에서 인증된 이메일을 받지 못함 | `/login?error=OAUTH_EMAIL_UNVERIFIED` |
 | 사용자가 취소했거나 그 밖의 실패 | `/login?error=OAUTH_FAILED` |
 
-- 설정되지 않은 제공자(클라이언트 ID 없음)로 요청하면 404 `NOT_FOUND`
+- 로그인 전에 가려던 화면은 시작 주소에 `?next=/projects/3`처럼 붙인다. `/`로 시작하는 사이트 안 경로만 받고, 그 밖의 값은 무시한다
+- 설정되지 않은 제공자(클라이언트 ID·시크릿 없음)로 요청하면 404 `NOT_FOUND`
+- 화면은 켠 제공자의 버튼만 보여 준다:
+
+`GET /api/auth/oauth2/providers` (로그인 불필요)
+
+```json
+{ "providers": ["google", "github"] }
+```
 - 소셜로 가입한 회원의 사용자 응답은 이메일 가입과 같다 (`company`는 `null`)
 
 ---
@@ -311,12 +319,39 @@ GET /api/auth/oauth2/callback/{provider}    → 서버가 세션 발급 후 프�
 
 | 필드 | 타입 | 필수 | 제약 |
 |---|---|---|---|
-| method | string | O | `GET` (v1은 GET만 캐시 대상) |
-| pattern | string | O | `/`로 시작, 변수는 `:이름` 형식, `(method, pattern)` 중복 불가 |
-| maxStalenessSec | int \| null | - | 1 이상. `null`이면 분석 기본값 사용 |
+| method | string | O | `GET` (v1은 GET만 캐시 대상, 대소문자 구분) |
+| pattern | string | O | `/`로 시작, 255자 이하, 변수는 `:이름` 형식, `(method, pattern)` 중복 불가. 형식은 [DESIGN.md 3장](DESIGN.md#3-핵심-개념) |
+| maxStalenessSec | int \| null | - | 1 이상의 정수. `null`이거나 생략하면 분석 기본값 사용 |
 | isCustomPattern | boolean | O | `true`면 경로 정규화 시 자동 규칙보다 우선 |
 
-**200 OK** — 저장된 정책 목록 (3-1과 같은 형식)
+- 배열은 최대 200개. 빈 배열 `[]`이면 정책을 모두 지운다. 요청에 `id`가 있어도 무시하고 새로 저장한다 (교체이므로 `id`가 바뀐다)
+- 패턴은 대소문자와 끝 슬래시를 구분한다 (`/users/:id`, `/Users/:id`, `/users/:id/`는 서로 다른 패턴)
+- 커스텀 패턴(`isCustomPattern: true`)끼리는 변수 이름만 다른 패턴(`/posts/:slug`와 `/posts/:id`)도 중복으로 본다. 같은 경로와 맞아 한쪽은 쓰이지 않기 때문이다
+- 같은 프로젝트에 동시에 저장하면 하나씩 처리되어 나중에 끝난 요청의 목록이 남는다
+
+**200 OK** — 저장된 정책 목록, 요청 순서 그대로 (3-1과 같은 형식)
+
+**400** `INVALID_REQUEST` — 틀린 값을 모두 모아 한 번에 알려 준다. `details` 키는 `[배열 인덱스].필드`이다
+
+```json
+{
+  "code": "INVALID_REQUEST",
+  "message": "요청 값이 올바르지 않습니다.",
+  "details": {
+    "[0].method": "method는 GET만 쓸 수 있습니다 (v1은 GET만 캐시 대상).",
+    "[2].pattern": "같은 메서드와 패턴의 정책이 이미 있습니다."
+  }
+}
+```
+
+| details 키 | 상황 |
+|---|---|
+| `[i].method`, `[i].pattern`, `[i].maxStalenessSec`, `[i].isCustomPattern` | 그 행의 필드 값이 틀림. 중복은 **뒤에 나온 행**의 `[i].pattern` |
+| `[i]` | 배열 원소가 `null` |
+| `policies` | 200개 초과 |
+
+본문이 배열이 아니거나 JSON 타입이 틀리면(`maxStalenessSec`에 문자열이나 `1.5`) `details`가 빈 400이다.
+남의 프로젝트에는 값이 틀려도 400이 아니라 404 `PROJECT_NOT_FOUND`다 (소유자 확인이 검증보다 먼저).
 
 ---
 
@@ -492,6 +527,10 @@ cache:
 ```
 
 JSON에서는 `{"GET /products/:id/stock": null}`로 내보내고 `_reasons` 객체에 사유를 담는다.
+
+- 순서는 요청 수가 많은 순. 캐시 추천이 없으면 `ttl: {}`
+- 허용 staleness나 stale 비율 때문에 비추천이면 사유에 분석 근거 문장을 쓴다
+- `format`이나 `verdict`에 다른 값을 주면 400 `INVALID_REQUEST`
 
 **409** `ANALYSIS_NOT_DONE`
 

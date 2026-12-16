@@ -1,0 +1,22 @@
+{
+  "scenario": "cart",
+  "summary": "장바구니: 사용자별이고 쓰기가 많다 → 캐시 비추천",
+  "analysisParams": {
+    "candidateTtlsSec": [1, 5, 10, 30, 60, 120, 300, 600, 1800, 3600, 21600, 86400],
+    "maxStalenessSec": null,
+    "maxStaleRate": 0.01,
+    "kneeRatio": 0.9,
+    "minRequestCount": 100,
+    "minHitRate": 0.1
+  },
+  "endpoints": [
+    {
+      "endpoint": "cart",
+      "method": "GET",
+      "pattern": "/api/users/:id/cart",
+      "verdict": "DONT_CACHE",
+      "recommendedTtlSec": null,
+      "reason": "사용자 20만 명의 장바구니가 사용자별 키라 같은 키를 다시 읽는 일이 드물고, 요청의 60%가 같은 리소스 키 쓰기(PUT/PATCH/DELETE)라 그나마 남은 캐시도 무효화된다. 하루짜리 로그라 86400초 후보는 빠지고, 최대 히트율은 21600초에서 약 6.7%로 10%에 못 미친다. 쓰기 비율 기준은 따로 없고, 무효화로 낮아진 히트율이 판정 근거다."
+    }
+  ]
+}
