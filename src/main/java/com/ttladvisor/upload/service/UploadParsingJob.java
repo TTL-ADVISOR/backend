@@ -8,9 +8,7 @@ import com.ttladvisor.upload.service.JsonLinesParser.LineError;
 import com.ttladvisor.upload.service.JsonLinesParser.ParseSummary;
 import com.ttladvisor.upload.service.JsonLinesParser.ParsedLog;
 import java.io.IOException;
-import java.io.Reader;
-import java.nio.charset.CharacterCodingException;
-import java.nio.charset.StandardCharsets;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -67,7 +65,7 @@ public class UploadParsingJob {
             parseAndStore(uploadId, file);
         } catch (RuntimeException | IOException e) {
             log.error("업로드 {} 파싱 실패", uploadId, e);
-            fail(uploadId, e instanceof CharacterCodingException ? REASON_ENCODING : REASON_UNEXPECTED, null);
+            fail(uploadId, REASON_UNEXPECTED, null);
         } finally {
             deleteQuietly(file);
         }
@@ -76,9 +74,8 @@ public class UploadParsingJob {
     private void parseAndStore(long uploadId, Path file) throws IOException {
         Batch batch = new Batch(uploadId);
         ParseSummary summary;
-        // newBufferedReader는 잘못된 UTF-8 바이트를 만나면 CharacterCodingException을 던진다 (조용히 깨진 문자로 바꾸지 않음)
-        try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
-            summary = parser.parse(reader, batch::add, line -> {
+        try (InputStream input = Files.newInputStream(file)) {
+            summary = parser.parse(input, batch::add, line -> {
                 if (line % settings.progressEveryLines() == 0) {
                     status.updateProgress(uploadId, line);
                 }
@@ -87,7 +84,7 @@ public class UploadParsingJob {
         batch.flush();
 
         if (summary.invalidFormat()) {
-            fail(uploadId, REASON_FORMAT, summary);
+            fail(uploadId, summary.mostlyNotUtf8() ? REASON_ENCODING : REASON_FORMAT, summary);
         } else if (summary.tooManyLines()) {
             fail(uploadId, tooManyLinesReason(settings.maxLines()), summary);
         } else if (batch.cacheableGets == 0) {

@@ -1,8 +1,12 @@
 package com.ttladvisor.upload.service;
 
-import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.Reader;
+import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CharsetDecoder;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
@@ -31,6 +35,10 @@ public class JsonLinesParser {
      * 남는 501자보다 조금 여유 있게 500자로 제한해, 저장 단계에서 "Data too long"으로 업로드 전체가 실패하지 않게 한다.
      */
     static final int MAX_PATH_LENGTH = 500;
+    /** 줄바꿈 없는 거대한 파일이 메모리를 차지하지 않도록, 이보다 긴 줄은 저장하지 않고 버린다. */
+    static final int MAX_LINE_BYTES = 64 * 1024;
+    private static final String REASON_LINE_TOO_LONG = "한 줄은 64KB를 넘을 수 없습니다";
+    private static final String REASON_NOT_UTF8 = "UTF-8 인코딩이 아닙니다";
     private static final char BOM = '\uFEFF';
     private static final int MAX_HASH_LENGTH = 64;
     private static final int MIN_HTTP_STATUS = 100;
@@ -54,7 +62,7 @@ public class JsonLinesParser {
      * 유효한 줄을 파일 순서대로 전달하며 입력은 호출자가 닫는다.
      * 형식 오류가 확정되기 전에 전달된 행이 있을 수 있으므로, 저장하는 호출자가 해당 업로드의 행을 정리한다.
      */
-    public ParseSummary parse(Reader source, Consumer<ParsedLog> onValidLog) throws IOException {
+    public ParseSummary parse(InputStream source, Consumer<ParsedLog> onValidLog) throws IOException {
         return parse(source, onValidLog, line -> { }, Integer.MAX_VALUE);
     }
 
@@ -62,25 +70,37 @@ public class JsonLinesParser {
      * @param onLineRead 줄을 하나 읽을 때마다 지금까지 읽은 줄 수로 호출된다 (진행률 표시용)
      * @param maxLines   이보다 줄이 많으면 더 읽지 않고 {@link ParseSummary#tooManyLines()}를 true로 돌려준다
      */
-    public ParseSummary parse(Reader source, Consumer<ParsedLog> onValidLog, IntConsumer onLineRead, int maxLines)
+    public ParseSummary parse(InputStream source, Consumer<ParsedLog> onValidLog, IntConsumer onLineRead, int maxLines)
             throws IOException {
-        BufferedReader lines = source instanceof BufferedReader buffered ? buffered : new BufferedReader(source);
+        Lines lines = new Lines(source);
+        // newDecoder()는 잘못된 바이트를 만나면 예외를 던진다 (조용히 깨진 문자로 바꾸지 않음)
+        CharsetDecoder decoder = StandardCharsets.UTF_8.newDecoder();
+        int encodingErrors = 0;
         List<LineError> samples = new ArrayList<>(MAX_ERROR_SAMPLES);
         int processedLines = 0;
         int errorLines = 0;
 
-        String line;
-        while ((line = lines.readLine()) != null) {
+        while (lines.next()) {
             if (processedLines == maxLines) {
-                return new ParseSummary(processedLines, errorLines, samples, false, true);
+                return new ParseSummary(processedLines, errorLines, samples, false, true, encodingErrors);
             }
             processedLines++;
-            // Windows 메모장 등이 붙이는 UTF-8 BOM이 첫 줄 앞에 있으면 JSON 파싱이 실패하므로 지운다
-            if (processedLines == 1 && !line.isEmpty() && line.charAt(0) == BOM) {
-                line = line.substring(1);
-            }
             ParsedLog log = null;
             try {
+                if (lines.tooLong()) {
+                    throw new InvalidLine(REASON_LINE_TOO_LONG);
+                }
+                String line;
+                try {
+                    line = decoder.decode(ByteBuffer.wrap(lines.bytes())).toString();
+                } catch (CharacterCodingException ex) {
+                    encodingErrors++;
+                    throw new InvalidLine(REASON_NOT_UTF8);
+                }
+                // Windows 메모장 등이 붙이는 UTF-8 BOM이 첫 줄 앞에 있으면 JSON 파싱이 실패하므로 지운다
+                if (processedLines == 1 && !line.isEmpty() && line.charAt(0) == BOM) {
+                    line = line.substring(1);
+                }
                 log = parseLine(line);
             } catch (InvalidLine ex) {
                 addSample(samples, processedLines, ex.getMessage());
@@ -91,13 +111,13 @@ public class JsonLinesParser {
             }
             onLineRead.accept(processedLines);
             if (processedLines == FORMAT_SAMPLE_SIZE && reachesFormatErrorThreshold(errorLines, processedLines)) {
-                return new ParseSummary(processedLines, errorLines, samples, true, false);
+                return new ParseSummary(processedLines, errorLines, samples, true, false, encodingErrors);
             }
         }
 
         boolean invalidFormat = processedLines == 0
                 || (processedLines < FORMAT_SAMPLE_SIZE && reachesFormatErrorThreshold(errorLines, processedLines));
-        return new ParseSummary(processedLines, errorLines, samples, invalidFormat, false);
+        return new ParseSummary(processedLines, errorLines, samples, invalidFormat, false, encodingErrors);
     }
 
     private ParsedLog parseLine(String line) throws InvalidLine {
@@ -214,16 +234,84 @@ public class JsonLinesParser {
 
     /**
      * @param invalidFormat 처음 1,000줄(짧으면 전체) 중 90% 이상 실패했거나 빈 입력
-     * @param tooManyLines  maxLines를 넘는 줄이 있어 읽기를 멈췄다
+     * @param tooManyLines   maxLines를 넘는 줄이 있어 읽기를 멈췄다
+     * @param encodingErrors errorLines 중 UTF-8이 아니어서 실패한 줄 수
      */
     public record ParseSummary(int processedLines, int errorLines, List<LineError> errorSamples,
-                               boolean invalidFormat, boolean tooManyLines) {
+                               boolean invalidFormat, boolean tooManyLines, int encodingErrors) {
         public ParseSummary {
             errorSamples = List.copyOf(errorSamples);
         }
 
-        public ParseSummary(int processedLines, int errorLines, List<LineError> errorSamples, boolean invalidFormat) {
-            this(processedLines, errorLines, errorSamples, invalidFormat, false);
+        /** 실패한 줄의 절반 넘게가 인코딩 문제면, 파일 자체가 UTF-8이 아니라고 본다. */
+        public boolean mostlyNotUtf8() {
+            return encodingErrors * 2 > errorLines;
+        }
+    }
+
+    /** \n, \r\n, \r로 나눠 바이트로 읽는다. 한도를 넘은 줄은 끝까지 건너뛰고 {@link #tooLong()}만 남긴다. */
+    private static final class Lines {
+        private final InputStream in;
+        private final byte[] buffer = new byte[8192];
+        private final ByteArrayOutputStream line = new ByteArrayOutputStream();
+        private int position;
+        private int limit;
+        private boolean tooLong;
+        private boolean skipLineFeed;
+
+        private Lines(InputStream in) {
+            this.in = in;
+        }
+
+        boolean next() throws IOException {
+            line.reset();
+            tooLong = false;
+            boolean started = false;
+            while (true) {
+                if (position == limit) {
+                    position = 0;
+                    limit = Math.max(in.read(buffer), 0);
+                    if (limit == 0) {
+                        return started;
+                    }
+                }
+                if (skipLineFeed) {
+                    skipLineFeed = false;
+                    if (buffer[position] == '\n') {
+                        position++;
+                        continue;
+                    }
+                }
+                started = true;
+                int end = position;
+                while (end < limit && buffer[end] != '\n' && buffer[end] != '\r') {
+                    end++;
+                }
+                append(end - position);
+                position = end;
+                if (end < limit) {
+                    skipLineFeed = buffer[end] == '\r';
+                    position++;
+                    return true;
+                }
+            }
+        }
+
+        private void append(int length) {
+            if (tooLong || line.size() + length > MAX_LINE_BYTES) {
+                tooLong = true;
+                line.reset();
+            } else {
+                line.write(buffer, position, length);
+            }
+        }
+
+        boolean tooLong() {
+            return tooLong;
+        }
+
+        byte[] bytes() {
+            return line.toByteArray();
         }
     }
 
