@@ -4,7 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
-import java.io.StringReader;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -29,9 +32,9 @@ class JsonLinesParserTest {
     @Test
     void 필수_필드만_있는_로그를_읽고_쿼리_순서를_보존한다() throws IOException {
         List<JsonLinesParser.ParsedLog> logs = new ArrayList<>();
-        var result = parser.parse(new StringReader(VALID_LOG.stripTrailing()), logs::add);
+        var result = parser.parse(stream(VALID_LOG.stripTrailing()), logs::add);
 
-        assertThat(result).isEqualTo(new JsonLinesParser.ParseSummary(1, 0, List.of(), false));
+        assertThat(result).isEqualTo(new JsonLinesParser.ParseSummary(1, 0, List.of(), false, false, 0));
         assertThat(logs).containsExactly(new JsonLinesParser.ParsedLog(
                 Instant.parse("2026-11-23T10:00:00.123Z"), "GET", "/users/123?z=2&a=1", 200, null, null, null));
     }
@@ -44,7 +47,7 @@ class JsonLinesParserTest {
         String withNulls = VALID_LOG.replace("200}", "200,\"latencyMs\":null,\"size\":null,\"respHash\":null}");
         List<JsonLinesParser.ParsedLog> logs = new ArrayList<>();
 
-        var result = parser.parse(new StringReader((write + withNulls).replace("\n", "\r\n")), logs::add);
+        var result = parser.parse(stream((write + withNulls).replace("\n", "\r\n")), logs::add);
 
         assertThat(result.errorLines()).isZero();
         assertThat(logs).containsExactly(
@@ -81,7 +84,7 @@ class JsonLinesParserTest {
         String invalid = VALID_LOG.replace(original, replacement);
         List<JsonLinesParser.ParsedLog> logs = new ArrayList<>();
 
-        var result = parser.parse(new StringReader(invalid + VALID_LOG), logs::add);
+        var result = parser.parse(stream(invalid + VALID_LOG), logs::add);
 
         assertThat(result.invalidFormat()).isFalse();
         assertThat(result.errorLines()).isOne();
@@ -100,7 +103,7 @@ class JsonLinesParserTest {
         String hashOverLimit = VALID_LOG.replace("200}", "200,\"respHash\":\"" + "a".repeat(65) + "\"}");
         List<JsonLinesParser.ParsedLog> logs = new ArrayList<>();
 
-        var result = parser.parse(new StringReader(pathAtLimit + pathOverLimit + hashOverLimit), logs::add);
+        var result = parser.parse(stream(pathAtLimit + pathOverLimit + hashOverLimit), logs::add);
 
         assertThat(result.errorLines()).isEqualTo(2);
         assertThat(result.errorSamples()).extracting(JsonLinesParser.LineError::line).containsExactly(2, 3);
@@ -117,7 +120,7 @@ class JsonLinesParserTest {
     void 첫_줄_앞의_UTF8_BOM은_무시한다() throws IOException {
         List<JsonLinesParser.ParsedLog> logs = new ArrayList<>();
 
-        var result = parser.parse(new StringReader("\uFEFF" + VALID_LOG + VALID_LOG), logs::add);
+        var result = parser.parse(stream("\uFEFF" + VALID_LOG + VALID_LOG), logs::add);
 
         assertThat(result.errorLines()).isZero();
         assertThat(logs).hasSize(2);
@@ -133,7 +136,7 @@ class JsonLinesParserTest {
         "{\"path\":\"private-url\"} {\"path\":\"/second\"}"
     })
     void 한_줄에_JSON_객체_하나만_허용하고_입력값은_오류_사유에_노출하지_않는다(String invalid) throws IOException {
-        var result = parser.parse(new StringReader(invalid + "\n" + VALID_LOG), log -> {});
+        var result = parser.parse(stream(invalid + "\n" + VALID_LOG), log -> {});
 
         assertThat(result.errorLines()).isOne();
         assertThat(result.errorSamples()).singleElement().satisfies(error -> {
@@ -147,7 +150,7 @@ class JsonLinesParserTest {
         String input = VALID_LOG.repeat(100) + "invalid\n".repeat(900) + VALID_LOG;
         List<JsonLinesParser.ParsedLog> logs = new ArrayList<>();
 
-        var result = parser.parse(new StringReader(input), logs::add);
+        var result = parser.parse(stream(input), logs::add);
 
         assertThat(result.invalidFormat()).isTrue();
         assertThat(result.processedLines()).isEqualTo(1_000);
@@ -163,7 +166,7 @@ class JsonLinesParserTest {
         String input = VALID_LOG.repeat(101) + "invalid\n".repeat(1_000) + VALID_LOG;
         List<JsonLinesParser.ParsedLog> logs = new ArrayList<>();
 
-        var result = parser.parse(new StringReader(input), logs::add);
+        var result = parser.parse(stream(input), logs::add);
 
         assertThat(result.invalidFormat()).isFalse();
         assertThat(result.processedLines()).isEqualTo(1_102);
@@ -174,8 +177,8 @@ class JsonLinesParserTest {
 
     @Test
     void 짧은_파일은_실제_줄_수를_기준으로_90퍼센트를_계산한다() throws IOException {
-        var rejected = parser.parse(new StringReader("invalid\n".repeat(9) + VALID_LOG), log -> {});
-        var accepted = parser.parse(new StringReader("invalid\n".repeat(8) + VALID_LOG), log -> {});
+        var rejected = parser.parse(stream("invalid\n".repeat(9) + VALID_LOG), log -> {});
+        var accepted = parser.parse(stream("invalid\n".repeat(8) + VALID_LOG), log -> {});
 
         assertThat(rejected.invalidFormat()).isTrue();
         assertThat(accepted.invalidFormat()).isFalse();
@@ -186,7 +189,7 @@ class JsonLinesParserTest {
     void 비어있거나_유효한_줄이_없는_입력은_형식_오류다(String input) throws IOException {
         List<JsonLinesParser.ParsedLog> logs = new ArrayList<>();
 
-        var result = parser.parse(new StringReader(input), logs::add);
+        var result = parser.parse(stream(input), logs::add);
 
         assertThat(result.invalidFormat()).isTrue();
         assertThat(logs).isEmpty();
@@ -196,8 +199,8 @@ class JsonLinesParserTest {
     void 줄_수_한도를_넘으면_더_읽지_않고_알린다() throws IOException {
         List<JsonLinesParser.ParsedLog> logs = new ArrayList<>();
 
-        var atLimit = parser.parse(new StringReader(VALID_LOG.repeat(3)), log -> { }, line -> { }, 3);
-        var overLimit = parser.parse(new StringReader(VALID_LOG.repeat(4)), logs::add, line -> { }, 3);
+        var atLimit = parser.parse(stream(VALID_LOG.repeat(3)), log -> { }, line -> { }, 3);
+        var overLimit = parser.parse(stream(VALID_LOG.repeat(4)), logs::add, line -> { }, 3);
 
         assertThat(atLimit.tooManyLines()).isFalse();
         assertThat(overLimit.tooManyLines()).isTrue();
@@ -209,7 +212,7 @@ class JsonLinesParserTest {
     void 줄을_읽을_때마다_진행_줄_수를_알린다() throws IOException {
         List<Integer> progress = new ArrayList<>();
 
-        parser.parse(new StringReader(VALID_LOG + "invalid\n" + VALID_LOG), log -> { }, progress::add, 10);
+        parser.parse(stream(VALID_LOG + "invalid\n" + VALID_LOG), log -> { }, progress::add, 10);
 
         assertThat(progress).containsExactly(1, 2, 3);
     }
@@ -218,7 +221,7 @@ class JsonLinesParserTest {
     void 유효_로그_처리_중_발생한_오류는_숨기지_않는다() {
         var sinkFailure = new IllegalStateException("저장 실패");
 
-        assertThatThrownBy(() -> parser.parse(new StringReader(VALID_LOG), log -> {
+        assertThatThrownBy(() -> parser.parse(stream(VALID_LOG), log -> {
             throw sinkFailure;
         })).isSameAs(sinkFailure);
     }
@@ -237,7 +240,7 @@ class JsonLinesParserTest {
 
                 jobs.add(executor.submit(() -> {
                     List<JsonLinesParser.ParsedLog> logs = new ArrayList<>();
-                    var summary = parser.parse(new StringReader(input), log -> {
+                    var summary = parser.parse(stream(input), log -> {
                         logs.add(log);
                         allReading.countDown();
                         try {
@@ -260,5 +263,37 @@ class JsonLinesParserTest {
                 assertThat(summary.invalidFormat()).isFalse();
             }
         }
+    }
+
+    @Test
+    void UTF8이_아닌_줄은_그_줄만_실패로_센다() throws IOException {
+        var bytes = new ByteArrayOutputStream();
+        bytes.writeBytes(VALID_LOG.getBytes(StandardCharsets.UTF_8));
+        bytes.writeBytes(VALID_LOG.replace("/users/123", "/café").getBytes(StandardCharsets.ISO_8859_1));
+        bytes.writeBytes(VALID_LOG.getBytes(StandardCharsets.UTF_8));
+        List<JsonLinesParser.ParsedLog> logs = new ArrayList<>();
+
+        var result = parser.parse(new ByteArrayInputStream(bytes.toByteArray()), logs::add);
+
+        assertThat(logs).hasSize(2);
+        assertThat(result.invalidFormat()).isFalse();
+        assertThat(result.errorSamples()).containsExactly(new JsonLinesParser.LineError(2, "UTF-8 인코딩이 아닙니다"));
+    }
+
+    @Test
+    void 한도를_넘는_줄만_버리고_다음_줄을_이어서_읽는다() throws IOException {
+        String valid = VALID_LOG.stripTrailing();
+        String atLimit = valid + " ".repeat(JsonLinesParser.MAX_LINE_BYTES - valid.length());
+        List<JsonLinesParser.ParsedLog> logs = new ArrayList<>();
+
+        var result = parser.parse(stream(atLimit + "\r\n" + atLimit + " \r\n" + valid + "\r" + valid), logs::add);
+
+        assertThat(logs).hasSize(3);
+        assertThat(result.processedLines()).isEqualTo(4);
+        assertThat(result.errorSamples()).containsExactly(new JsonLinesParser.LineError(2, "한 줄은 64KB를 넘을 수 없습니다"));
+    }
+
+    private static InputStream stream(String text) {
+        return new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8));
     }
 }
