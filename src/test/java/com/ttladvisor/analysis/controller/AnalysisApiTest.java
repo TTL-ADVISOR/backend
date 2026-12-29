@@ -37,7 +37,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
 /** 페이지를 7행으로 줄여, 같은 시각의 행이 페이지 경계에 걸려도 빠지거나 겹치지 않는지 함께 본다. */
-@SpringBootTest(properties = "app.analysis.page-size=7")
+@SpringBootTest(properties = {"app.analysis.page-size=7", "app.ai.gemini.api-key="})
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
 class AnalysisApiTest {
@@ -274,6 +274,19 @@ class AnalysisApiTest {
         otherMvc.perform(get("/api/analyses/{id}/export", running)).andExpect(status().isNotFound());
         mvc.perform(get("/api/analyses/{id}/export?format=xml", running)).andExpect(status().isBadRequest());
         mvc.perform(get("/api/analyses/{id}/export?verdict=SOME", running)).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void AI_키가_없으면_설명_기능이_꺼져_있다() throws Exception {
+        long analysisId = idOf(start(mvc, uploadId, null));
+        long resultId = ((Number) JsonPath.read(awaitFinished(analysisId), "$.endpoints[0].id")).longValue();
+        String url = "/api/analyses/" + analysisId + "/endpoints/" + resultId + "/explanation";
+
+        mvc.perform(get(url)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.enabled").value(false))
+                .andExpect(jsonPath("$.explanation").isEmpty());
+        mvc.perform(post(url)).andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("AI_DISABLED"));
     }
 
     private MockMvc mvcAs(long userId) {

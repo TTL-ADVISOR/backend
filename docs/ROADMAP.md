@@ -78,6 +78,12 @@ GitHub Organization `TTL-ADVISOR`의 Project 보드 **"TTL Advisor v1"** 에서 
 | F8 | frontend | [Infra] 프론트 Dockerfile과 nginx 설정 | 정적 서빙, `/api` 프록시 |
 | B15 | backend | [Docs] README와 데모 시나리오 | 실행 방법, 스크린샷, 시나리오 |
 
+### M6 AI 설명
+| # | 저장소 | 제목 | 완료 조건 |
+|---|---|---|---|
+| B19 | backend | [AI] 분석 결과 AI 설명 생성 (API 4-6, 4-7) | Gemini 호출, 저장·재사용, 숫자 검사, 키 없으면 비활성, 가짜 서버 테스트 |
+| F10 | frontend | [UI] 분석 결과 AI 설명 표시 | 만들기 버튼, 실패·다시 시도, AI 표시, 꺼져 있으면 숨김 |
+
 ## 작업 방식
 
 1. 보드에서 이슈를 `In Progress`로 옮기고 브랜치 생성: `feat/B1-project-setup`

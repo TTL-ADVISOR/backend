@@ -46,12 +46,16 @@
 | 409 | `EMAIL_ALREADY_EXISTS` | 이미 가입된 이메일로 회원가입 |
 | 409 | `UPLOAD_NOT_PARSED` | 파싱이 끝나지 않은 업로드로 분석 요청 |
 | 409 | `ANALYSIS_NOT_DONE` | 완료되지 않은 분석의 결과·내보내기 요청 |
-| 409 | `RESOURCE_BUSY` | 파싱·분석이 진행 중인 프로젝트 삭제 요청 |
+| 409 | `RESOURCE_BUSY` | 파싱·분석이 진행 중인 프로젝트 삭제 요청, AI 설명을 만드는 중에 또 만들기 요청 |
 | 413 | `FILE_TOO_LARGE` | 100MB 초과 |
 | 415 | `UNSUPPORTED_FORMAT` | 확장자가 `.jsonl`, `.log`, `.txt`가 아님 (내용 검사는 하지 않음) |
 | 404 | `NOT_FOUND` | 존재하지 않는 경로 |
 | 405 | `METHOD_NOT_ALLOWED` | 지원하지 않는 HTTP 메서드 |
 | 500 | `INTERNAL_ERROR` | 서버 오류 (내부 메시지는 노출하지 않음) |
+| 429 | `AI_DAILY_LIMIT_EXCEEDED` | 사용자가 24시간에 만들 수 있는 AI 설명 수(`details.limit`)를 넘음 |
+| 429 | `AI_RATE_LIMITED` | Gemini 사용량 한도에 도달 |
+| 503 | `AI_DISABLED` | 서버에 `GEMINI_API_KEY`가 없음 |
+| 503 | `AI_UNAVAILABLE` | AI 호출 실패·시간 초과, 또는 분석 결과와 다른 숫자를 써서 버림 |
 | 503 | `SERVER_BUSY` | 파싱·분석 작업 큐가 가득 참. 잠시 후 재시도 |
 
 `details`는 추가 정보가 없으면 빈 객체 `{}`다.
@@ -536,6 +540,41 @@ JSON에서는 `{"GET /products/:id/stock": null}`로 내보내고 `_reasons` 객
 
 ---
 
+### 4-6. AI 설명 조회
+
+`GET /api/analyses/{analysisId}/endpoints/{resultId}/explanation`
+
+만들어 둔 설명만 돌려준다. AI를 부르지 않는다.
+
+**200 OK**
+
+```json
+{
+  "enabled": true,
+  "explanation": {
+    "summary": "상품 상세는 5분 동안 캐시하면 효과가 커요.",
+    "reasoning": "TTL이 5분이면 히트율이 91%예요. …",
+    "caution": "상품을 수정할 때 캐시도 지우는지 확인해 주세요.",
+    "model": "gemini-3.8-flash",
+    "createdAt": "2026-12-29T02:00:00.000Z"
+  }
+}
+```
+
+- `enabled`: 서버에 `GEMINI_API_KEY`가 있는지. `false`이고 `explanation`이 `null`이면 화면은 영역을 숨긴다
+- `explanation`: 아직 만들지 않았으면 `null`
+
+### 4-7. AI 설명 생성
+
+`POST /api/analyses/{analysisId}/endpoints/{resultId}/explanation` (본문 없음)
+
+AI 응답을 기다렸다가 4-6과 같은 형식으로 **200 OK**. 이미 만든 설명이 있으면 AI를 부르지 않고 그대로 준다.
+
+- 사용자마다 한 번에 하나씩, 24시간에 20개(`AI_DAILY_LIMIT_PER_USER`)까지 만든다. 실패한 호출은 세지 않는다
+- 실패해도 분석 결과(4-3, 4-4)에는 영향이 없다
+
+---
+
 ## 부록. 화면별 사용 API
 
 | 화면 | 호출 API |
@@ -547,6 +586,6 @@ JSON에서는 `{"GET /products/:id/stock": null}`로 내보내고 `_reasons` 객
 | 로그 업로드 | 2-1 → 2-3 폴링 |
 | 업로드 이력 | 2-2, 4-2 |
 | 분석 대시보드 | 4-1 → 4-3 폴링 |
-| 엔드포인트 상세 | 4-4 |
+| 엔드포인트 상세 | 4-4, 4-6 → 4-7 (버튼을 눌렀을 때) |
 | 패턴·정책 관리 | 3-1, 3-2 → 4-1 (재분석) |
 | 설정 내보내기 | 4-5 |

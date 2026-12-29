@@ -50,6 +50,12 @@ app:
     github:
       client-id: ${GITHUB_CLIENT_ID:}
       client-secret: ${GITHUB_CLIENT_SECRET:}
+  # 분석 결과의 AI 설명 (Google Gemini). 키가 비어 있으면 꺼진다
+  ai:
+    daily-limit-per-user: ${AI_DAILY_LIMIT_PER_USER:20}
+    gemini:
+      api-key: ${GEMINI_API_KEY:}
+      model: ${GEMINI_MODEL:gemini-3.8-flash}
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
   async:

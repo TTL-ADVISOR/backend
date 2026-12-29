@@ -31,8 +31,13 @@ public enum ErrorCode {
     FILE_TOO_LARGE(HttpStatus.CONTENT_TOO_LARGE, "파일은 100MB를 넘을 수 없습니다."),
     UNSUPPORTED_FORMAT(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "지원하지 않는 형식입니다."),
 
+    AI_DAILY_LIMIT_EXCEEDED(HttpStatus.TOO_MANY_REQUESTS, "하루에 만들 수 있는 AI 설명 수를 넘었습니다."),
+    AI_RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS, "AI 사용량 한도에 도달했습니다. 잠시 후 다시 시도해 주세요."),
+
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "서버 오류가 발생했습니다."),
-    SERVER_BUSY(HttpStatus.SERVICE_UNAVAILABLE, "처리 중인 작업이 많습니다. 잠시 후 다시 시도해 주세요.");
+    SERVER_BUSY(HttpStatus.SERVICE_UNAVAILABLE, "처리 중인 작업이 많습니다. 잠시 후 다시 시도해 주세요."),
+    AI_DISABLED(HttpStatus.SERVICE_UNAVAILABLE, "AI 설명 기능이 꺼져 있습니다."),
+    AI_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "AI 설명을 만들지 못했습니다. 잠시 후 다시 시도해 주세요.");
 
     private final HttpStatus status;
     private final String defaultMessage;
