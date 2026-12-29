@@ -146,6 +146,16 @@ TTL별 지표:
 - TTL 후보 중 로그 기간의 절반을 넘는 값은 실행할 때 빼서 `excludedTtlsSec`에 남긴다
 - `expectedSavedBackendMs` = `CACHE` 엔드포인트의 추천 TTL 지점 `savedBackendMs` 합
 
+### AI 설명 (B19)
+
+- 판정과 TTL은 위 규칙만으로 정하고, AI(Google Gemini, 기본 `gemini-3.8-flash`)는 결과를 쉬운 글로 풀기만 한다
+- 화면에서 요청할 때 만들고 `endpoint_explanation`에 저장한다. 끝난 분석의 값은 바뀌지 않으므로 다시 만들지 않는다
+- 보내는 값: 메서드와 경로 패턴, 판정과 근거, 집계 값, TTL별 히트율·stale 비율. 원본 로그, 프로젝트·파일 이름, 회원 정보는 보내지 않는다.
+  경로 패턴에 이름 같은 고정 문자열이 남아 있으면 함께 나간다. 무료 등급은 보낸 내용이 Google 제품 개선에 쓰일 수 있어 화면에서 알린다
+- 숫자 검사: 글에 나온 숫자와 단위가 모두 보낸 값에 있어야 저장한다. 아니면 한 번 더 시도하고, 그래도 다르면 버린다.
+  맞는 숫자를 다른 항목의 값으로 쓴 경우는 잡지 못한다
+- `GEMINI_API_KEY`가 없으면 기능이 꺼진다. 제공자를 바꿀 때는 `ExplanationClient`만 새로 구현한다
+
 ## 6. 회원·인증
 
 ### 방식: 서버 세션 + HttpOnly 쿠키
@@ -255,6 +265,8 @@ endpoint_result    (id, analysis_id, method, pattern, request_count, unique_keys
                     verdict, reason)
 ttl_sim_point      (id, endpoint_result_id, ttl_sec, hit_rate, stale_rate,
                     saved_backend_ms, peak_memory_bytes)
+endpoint_explanation (id, endpoint_result_id, summary, reasoning, caution, model, created_at)
+                    UNIQUE (endpoint_result_id)
 ```
 
 ### ERD
@@ -350,6 +362,15 @@ erDiagram
         BIGINT saved_backend_ms "절감 백엔드 시간(ms)"
         BIGINT peak_memory_bytes "최대 메모리(byte)"
     }
+    endpoint_explanation["AI 설명 (endpoint_explanation)"] {
+        BIGINT id PK "설명 ID"
+        BIGINT endpoint_result_id FK "결과 ID"
+        TEXT summary "요약"
+        TEXT reasoning "판정 이유 설명"
+        TEXT caution "적용할 때 주의할 점"
+        VARCHAR model "설명을 만든 AI 모델"
+        DATETIME created_at "생성일시"
+    }
 
     users ||--o{ oauth_account : "소셜 계정을 가진다"
     users ||--o{ project : "소유한다"
@@ -359,6 +380,7 @@ erDiagram
     log_upload ||--o{ analysis : "분석된다"
     analysis ||--o{ endpoint_result : "결과를 만든다"
     endpoint_result ||--o{ ttl_sim_point : "곡선 지점을 가진다"
+    endpoint_result ||--o| endpoint_explanation : "AI 설명을 가진다"
 ```
 
 - `request_log` 적재는 JPA 대신 `JdbcTemplate` 배치 insert (대량 데이터)
@@ -391,6 +413,7 @@ erDiagram
     회원이 없는데 프로젝트가 있으면 NOT NULL 단계에서 실패해 마이그레이션이 멈춘다
   - `V4__endpoint_policy_pattern_case_sensitive.sql` (B8): `endpoint_policy.pattern`을 `utf8mb4_bin`으로
   - V5 (B18): `oauth_account`
+  - V6 (B19): `endpoint_explanation`
 - `project.owner_id` FK에 CASCADE를 두지 않는다. 회원 탈퇴(v2)는 프로젝트 삭제와 같은 배치 삭제 절차를 거쳐야 한다
 
 ## 8. REST API
@@ -417,6 +440,8 @@ POST   /api/uploads/{uploadId}/analyses            분석 실행 → 202
 GET    /api/uploads/{uploadId}/analyses            분석 목록
 GET    /api/analyses/{analysisId}                  분석 결과 (대시보드)
 GET    /api/analyses/{analysisId}/endpoints/{id}   엔드포인트 상세 (곡선)
+GET    /api/analyses/{analysisId}/endpoints/{id}/explanation   AI 설명 조회
+POST   /api/analyses/{analysisId}/endpoints/{id}/explanation   AI 설명 생성
 GET    /api/analyses/{analysisId}/export           추천 설정 내보내기
 ```
 
@@ -501,6 +526,7 @@ TTL개인프로젝트/
 | CSRF | Spring Security CSRF, `XSRF-TOKEN` 쿠키 → `X-XSRF-TOKEN` 헤더 |
 | 권한 | 프로젝트 소유자만 접근. 다른 사용자 리소스는 404 |
 | 소셜 로그인 | Google·GitHub (Spring Security OAuth2). 제공자 사용자 ID로 식별, 같은 이메일 기존 회원과 자동으로 합치지 않음 |
+| AI 설명 | Gemini `gemini-3.8-flash`. 요청할 때 한 번 만들어 저장, 숫자 검사 통과분만 (5장) |
 | 스키마 관리 | Flyway + `ddl-auto=validate` |
 | 샘플 로그 생성기 | Node + TS 스크립트 |
 | 패턴 계산 시점 | 분석 시점 (재분석으로 커스텀 패턴 반영) |

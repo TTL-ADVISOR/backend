@@ -69,6 +69,18 @@ Google·GitHub 콘솔에서 OAuth 앱을 만들고, 콜백(리다이렉트) 주�
 발급받은 값을 환경 변수 `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`으로 넣습니다.
 Docker로 띄울 때는 이 폴더의 `.env` 파일에 적어도 됩니다(`.env`는 커밋되지 않습니다). 값이 없는 제공자는 버튼이 보이지 않습니다.
 
+## AI 설명 (선택)
+
+엔드포인트 상세에서 추천 결과를 쉬운 글로 풀어 줍니다. [Google AI Studio](https://aistudio.google.com/apikey)에서 키를 만들어 환경 변수로 넣습니다. 키가 없으면 화면에 보이지 않습니다.
+
+| 환경 변수 | 기본값 | 설명 |
+|---|---|---|
+| `GEMINI_API_KEY` | 없음 | Gemini API 키 |
+| `GEMINI_MODEL` | `gemini-3.8-flash` | 사용할 모델 |
+| `AI_DAILY_LIMIT_PER_USER` | `20` | 한 사람이 24시간에 새로 만들 수 있는 설명 수 |
+
+Docker로 띄울 때는 이 폴더의 `.env` 파일에 적어도 됩니다. 원본 로그는 보내지 않고 경로 패턴과 집계 값만 보냅니다. 무료 등급은 보낸 내용이 Google 제품 개선에 쓰일 수 있습니다.
+
 ## 샘플 로그
 
 [tools/loggen](tools/loggen/README.md)이 분석 결과를 검증할 수 있는 샘플 로그를 만듭니다.

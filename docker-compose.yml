@@ -37,6 +37,10 @@ services:
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
       GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+      # AI 설명. 값이 없으면 꺼진다
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.8-flash}
+      AI_DAILY_LIMIT_PER_USER: ${AI_DAILY_LIMIT_PER_USER:-20}
     healthcheck:
       # 로그인하지 않으면 401을 주므로, 응답 코드 대신 포트가 열렸는지만 본다
       test: ["CMD", "nc", "-z", "127.0.0.1", "8080"]

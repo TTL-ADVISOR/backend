@@ -1,5 +1,6 @@
 package com.ttladvisor.config;
 
+import java.time.Duration;
 import java.util.List;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
@@ -9,7 +10,8 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  */
 @ConfigurationProperties("app")
 public record AppProperties(@DefaultValue Cors cors, @DefaultValue Async async, @DefaultValue Upload upload,
-                            @DefaultValue Analysis analysis, @DefaultValue OAuth oauth) {
+                            @DefaultValue Analysis analysis, @DefaultValue OAuth oauth,
+                            @DefaultValue Ai ai) {
 
     /** @param allowedOrigins 프론트 개발 서버 등 허용할 Origin 목록 */
     public record Cors(@DefaultValue("http://localhost:5173") List<String> allowedOrigins) {
@@ -57,6 +59,35 @@ public record AppProperties(@DefaultValue Cors cors, @DefaultValue Async async, 
 
         public boolean enabled() {
             return clientId != null && !clientId.isBlank() && clientSecret != null && !clientSecret.isBlank();
+        }
+    }
+
+    /**
+     * 분석 결과의 AI 설명.
+     *
+     * @param dailyLimitPerUser 사용자 한 명이 24시간 동안 새로 만들 수 있는 설명 수
+     */
+    public record Ai(@DefaultValue("20") int dailyLimitPerUser, @DefaultValue Gemini gemini) {
+    }
+
+    /**
+     * Google Gemini. 키가 없으면 AI 설명 기능이 꺼진다.
+     *
+     * @param baseUrl 테스트에서만 바꾼다
+     * @param timeout 두 번까지 부르므로 nginx의 기본 대기 시간(60초)의 절반보다 짧게 둔다
+     */
+    public record Gemini(String apiKey, @DefaultValue("gemini-3.8-flash") String model,
+                         @DefaultValue("https://generativelanguage.googleapis.com") String baseUrl,
+                         @DefaultValue("25s") Duration timeout) {
+
+        public boolean enabled() {
+            return apiKey != null && !apiKey.isBlank();
+        }
+
+        /** 로그에 키가 찍히지 않게 한다 */
+        @Override
+        public String toString() {
+            return "Gemini[model=" + model + ", enabled=" + enabled() + "]";
         }
     }
 
